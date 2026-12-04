@@ -1,0 +1,254 @@
+package com.foodloop.backend.donation.dto;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.foodloop.backend.donation.entity.DonationStatus;
+import com.foodloop.backend.donation.entity.FoodCategory;
+import com.foodloop.backend.donation.entity.FoodDonation;
+import com.foodloop.backend.donation.entity.QuantityUnit;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.UUID;
+
+/**
+ * Data Transfer Object representing food donation details in API responses.
+ * Never exposes JPA entities directly or sensitive user/organisation credentials.
+ */
+@JsonInclude(JsonInclude.Include.NON_NULL)
+public class FoodDonationResponse {
+
+    private UUID id;
+    private String title;
+    private String description;
+    private FoodCategory foodCategory;
+    private BigDecimal quantity;
+    private QuantityUnit quantityUnit;
+    private LocalDateTime preparedAt;
+    private LocalDateTime availableUntil;
+    private String storageInstructions;
+    private String allergenInformation;
+    private Boolean foodSafetyConfirmed;
+    private String pickupAddress;
+    private DonationStatus status;
+    private UUID providerOrganisationId;
+    private String providerOrganisationName;
+    private LocalDateTime createdAt;
+    private LocalDateTime updatedAt;
+
+    public FoodDonationResponse() {
+    }
+
+    public FoodDonationResponse(
+            UUID id,
+            String title,
+            String description,
+            FoodCategory foodCategory,
+            BigDecimal quantity,
+            QuantityUnit quantityUnit,
+            LocalDateTime preparedAt,
+            LocalDateTime availableUntil,
+            String storageInstructions,
+            String allergenInformation,
+            Boolean foodSafetyConfirmed,
+            String pickupAddress,
+            DonationStatus status,
+            UUID providerOrganisationId,
+            String providerOrganisationName,
+            LocalDateTime createdAt,
+            LocalDateTime updatedAt
+    ) {
+        this.id = id;
+        this.title = title;
+        this.description = description;
+        this.foodCategory = foodCategory;
+        this.quantity = quantity;
+        this.quantityUnit = quantityUnit;
+        this.preparedAt = preparedAt;
+        this.availableUntil = availableUntil;
+        this.storageInstructions = storageInstructions;
+        this.allergenInformation = allergenInformation;
+        this.foodSafetyConfirmed = foodSafetyConfirmed;
+        this.pickupAddress = pickupAddress;
+        this.status = status;
+        this.providerOrganisationId = providerOrganisationId;
+        this.providerOrganisationName = providerOrganisationName;
+        this.createdAt = createdAt;
+        this.updatedAt = updatedAt;
+    }
+
+    /**
+     * Maps a FoodDonation entity to a safe FoodDonationResponse DTO.
+     * Only exposes provider organisation ID and public display name.
+     *
+     * @param donation Source FoodDonation entity
+     * @return FoodDonationResponse DTO or null if input is null
+     */
+    public static FoodDonationResponse fromEntity(FoodDonation donation) {
+        if (donation == null) {
+            return null;
+        }
+
+        UUID orgId = null;
+        String orgName = null;
+        if (donation.getProviderOrganisation() != null) {
+            orgId = donation.getProviderOrganisation().getId();
+            orgName = donation.getProviderOrganisation().getName();
+        }
+
+        return new FoodDonationResponse(
+                donation.getId(),
+                donation.getTitle(),
+                donation.getDescription(),
+                donation.getFoodCategory(),
+                donation.getQuantity(),
+                donation.getQuantityUnit(),
+                donation.getPreparedAt(),
+                donation.getAvailableUntil(),
+                donation.getStorageInstructions(),
+                donation.getAllergenInformation(),
+                donation.getFoodSafetyConfirmed(),
+                donation.getPickupAddress(),
+                donation.getStatus(),
+                orgId,
+                orgName,
+                donation.getCreatedAt(),
+                donation.getUpdatedAt()
+        );
+    }
+
+    public UUID getId() {
+        return id;
+    }
+
+    public void setId(UUID id) {
+        this.id = id;
+    }
+
+    public String getTitle() {
+        return title;
+    }
+
+    public void setTitle(String title) {
+        this.title = title;
+    }
+
+    public String getDescription() {
+        return description;
+    }
+
+    public void setDescription(String description) {
+        this.description = description;
+    }
+
+    public FoodCategory getFoodCategory() {
+        return foodCategory;
+    }
+
+    public void setFoodCategory(FoodCategory foodCategory) {
+        this.foodCategory = foodCategory;
+    }
+
+    public BigDecimal getQuantity() {
+        return quantity;
+    }
+
+    public void setQuantity(BigDecimal quantity) {
+        this.quantity = quantity;
+    }
+
+    public QuantityUnit getQuantityUnit() {
+        return quantityUnit;
+    }
+
+    public void setQuantityUnit(QuantityUnit quantityUnit) {
+        this.quantityUnit = quantityUnit;
+    }
+
+    public LocalDateTime getPreparedAt() {
+        return preparedAt;
+    }
+
+    public void setPreparedAt(LocalDateTime preparedAt) {
+        this.preparedAt = preparedAt;
+    }
+
+    public LocalDateTime getAvailableUntil() {
+        return availableUntil;
+    }
+
+    public void setAvailableUntil(LocalDateTime availableUntil) {
+        this.availableUntil = availableUntil;
+    }
+
+    public String getStorageInstructions() {
+        return storageInstructions;
+    }
+
+    public void setStorageInstructions(String storageInstructions) {
+        this.storageInstructions = storageInstructions;
+    }
+
+    public String getAllergenInformation() {
+        return allergenInformation;
+    }
+
+    public void setAllergenInformation(String allergenInformation) {
+        this.allergenInformation = allergenInformation;
+    }
+
+    public Boolean getFoodSafetyConfirmed() {
+        return foodSafetyConfirmed;
+    }
+
+    public void setFoodSafetyConfirmed(Boolean foodSafetyConfirmed) {
+        this.foodSafetyConfirmed = foodSafetyConfirmed;
+    }
+
+    public String getPickupAddress() {
+        return pickupAddress;
+    }
+
+    public void setPickupAddress(String pickupAddress) {
+        this.pickupAddress = pickupAddress;
+    }
+
+    public DonationStatus getStatus() {
+        return status;
+    }
+
+    public void setStatus(DonationStatus status) {
+        this.status = status;
+    }
+
+    public UUID getProviderOrganisationId() {
+        return providerOrganisationId;
+    }
+
+    public void setProviderOrganisationId(UUID providerOrganisationId) {
+        this.providerOrganisationId = providerOrganisationId;
+    }
+
+    public String getProviderOrganisationName() {
+        return providerOrganisationName;
+    }
+
+    public void setProviderOrganisationName(String providerOrganisationName) {
+        this.providerOrganisationName = providerOrganisationName;
+    }
+
+    public LocalDateTime getCreatedAt() {
+        return createdAt;
+    }
+
+    public void setCreatedAt(LocalDateTime createdAt) {
+        this.createdAt = createdAt;
+    }
+
+    public LocalDateTime getUpdatedAt() {
+        return updatedAt;
+    }
+
+    public void setUpdatedAt(LocalDateTime updatedAt) {
+        this.updatedAt = updatedAt;
+    }
+}

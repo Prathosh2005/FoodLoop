@@ -179,4 +179,52 @@ class SecurityAccessTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.success").value(false));
     }
+
+    @Test
+    @DisplayName("Protected endpoint must return 401 when JWT belongs to an INACTIVE user")
+    void protectedEndpointShouldReturn401WhenUserIsInactive() throws Exception {
+        when(jwtService.extractUsername("inactive.jwt.token")).thenReturn("inactive@example.com");
+        CustomUserDetails inactiveUser = new CustomUserDetails(
+                UUID.randomUUID(),
+                "inactive@example.com",
+                "pwd",
+                UserRole.ORGANIZATION_ADMIN,
+                UserStatus.INACTIVE,
+                UUID.randomUUID(),
+                "Org",
+                null,
+                Collections.singletonList(new SimpleGrantedAuthority("ROLE_ORGANIZATION_ADMIN"))
+        );
+        when(customUserDetailsService.loadUserByUsername("inactive@example.com")).thenReturn(inactiveUser);
+        when(jwtService.isTokenValid("inactive.jwt.token", inactiveUser)).thenReturn(true);
+
+        mockMvc.perform(get("/api/protected-resource")
+                        .header("Authorization", "Bearer inactive.jwt.token"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.success").value(false));
+    }
+
+    @Test
+    @DisplayName("Protected endpoint must return 401 when JWT belongs to a LOCKED user")
+    void protectedEndpointShouldReturn401WhenUserIsLocked() throws Exception {
+        when(jwtService.extractUsername("locked.jwt.token")).thenReturn("locked@example.com");
+        CustomUserDetails lockedUser = new CustomUserDetails(
+                UUID.randomUUID(),
+                "locked@example.com",
+                "pwd",
+                UserRole.ORGANIZATION_ADMIN,
+                UserStatus.LOCKED,
+                UUID.randomUUID(),
+                "Org",
+                null,
+                Collections.singletonList(new SimpleGrantedAuthority("ROLE_ORGANIZATION_ADMIN"))
+        );
+        when(customUserDetailsService.loadUserByUsername("locked@example.com")).thenReturn(lockedUser);
+        when(jwtService.isTokenValid("locked.jwt.token", lockedUser)).thenReturn(true);
+
+        mockMvc.perform(get("/api/protected-resource")
+                        .header("Authorization", "Bearer locked.jwt.token"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.success").value(false));
+    }
 }

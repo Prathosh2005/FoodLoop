@@ -1,12 +1,14 @@
 package com.foodloop.backend.common.exception;
 
 import com.foodloop.backend.common.response.ApiResponse;
+import jakarta.persistence.OptimisticLockException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -129,5 +131,25 @@ class GlobalExceptionHandlerTest {
         assertNotNull(response.getBody());
         assertFalse(response.getBody().isSuccess());
         assertEquals("An unexpected error occurred. Please try again later.", response.getBody().getMessage());
+    }
+
+    @Test
+    @DisplayName("Should handle OptimisticLockingFailureException and OptimisticLockException returning 409 Conflict")
+    void shouldHandleOptimisticLockingExceptions() {
+        ObjectOptimisticLockingFailureException springEx =
+                new ObjectOptimisticLockingFailureException("FoodDonation", "abc-123");
+        ResponseEntity<ApiResponse<Void>> springResponse = exceptionHandler.handleOptimisticLockingFailure(springEx);
+
+        assertEquals(HttpStatus.CONFLICT, springResponse.getStatusCode());
+        assertNotNull(springResponse.getBody());
+        assertFalse(springResponse.getBody().isSuccess());
+        assertFalse(springResponse.getBody().getMessage().contains("FoodDonation"));
+
+        OptimisticLockException jpaEx = new OptimisticLockException("Row was updated or deleted by another transaction");
+        ResponseEntity<ApiResponse<Void>> jpaResponse = exceptionHandler.handleOptimisticLockingFailure(jpaEx);
+
+        assertEquals(HttpStatus.CONFLICT, jpaResponse.getStatusCode());
+        assertNotNull(jpaResponse.getBody());
+        assertFalse(jpaResponse.getBody().isSuccess());
     }
 }
