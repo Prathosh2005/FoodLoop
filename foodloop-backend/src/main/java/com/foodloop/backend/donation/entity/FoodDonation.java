@@ -34,7 +34,8 @@ import java.time.LocalDateTime;
         indexes = {
                 @Index(name = "idx_food_donations_provider_org", columnList = "provider_organisation_id"),
                 @Index(name = "idx_food_donations_status", columnList = "status"),
-                @Index(name = "idx_food_donations_available_until", columnList = "available_until")
+                @Index(name = "idx_food_donations_available_until", columnList = "available_until"),
+                @Index(name = "idx_food_donations_status_available_until", columnList = "status, available_until")
         }
 )
 public class FoodDonation extends BaseEntity {

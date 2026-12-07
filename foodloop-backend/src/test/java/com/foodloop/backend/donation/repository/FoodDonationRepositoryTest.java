@@ -12,6 +12,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.Query;
 
 import java.lang.reflect.Method;
@@ -97,5 +100,31 @@ class FoodDonationRepositoryTest {
         assertTrue(jpql.contains("DonationStatus.AVAILABLE"));
         assertTrue(jpql.contains("d.availableUntil > :currentTime"));
         assertTrue(jpql.contains("ORDER BY d.availableUntil ASC"));
+    }
+
+    @Test
+    @DisplayName("Should validate JPQL JOIN FETCH and discoverability filters on findDiscoverableById")
+    void shouldValidateDiscoverableByIdQueryAnnotation() throws NoSuchMethodException {
+        Method method = FoodDonationRepository.class.getMethod("findDiscoverableById", UUID.class, LocalDateTime.class);
+        Query queryAnnotation = method.getAnnotation(Query.class);
+
+        assertNotNull(queryAnnotation);
+        String jpql = queryAnnotation.value();
+        assertTrue(jpql.contains("JOIN FETCH d.providerOrganisation"));
+        assertTrue(jpql.contains("d.status = com.foodloop.backend.donation.entity.DonationStatus.AVAILABLE"));
+        assertTrue(jpql.contains("d.quantity > 0"));
+        assertTrue(jpql.contains("d.availableUntil > :currentTime"));
+        assertTrue(jpql.contains("org.type = com.foodloop.backend.organization.entity.OrganisationType.PROVIDER"));
+        assertTrue(jpql.contains("org.verificationStatus = com.foodloop.backend.organization.entity.OrganisationVerificationStatus.VERIFIED"));
+    }
+
+    @Test
+    @DisplayName("Should configure @EntityGraph for providerOrganisation on paginated specification queries")
+    void shouldConfigureEntityGraphOnFindAllSpecification() throws NoSuchMethodException {
+        Method method = FoodDonationRepository.class.getMethod("findAll", Specification.class, Pageable.class);
+        EntityGraph entityGraph = method.getAnnotation(EntityGraph.class);
+
+        assertNotNull(entityGraph);
+        assertArrayEquals(new String[]{"providerOrganisation"}, entityGraph.attributePaths());
     }
 }
