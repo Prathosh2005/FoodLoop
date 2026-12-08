@@ -7,6 +7,7 @@ import com.foodloop.backend.donation.entity.QuantityUnit;
 import com.foodloop.backend.organization.entity.Organisation;
 import com.foodloop.backend.organization.entity.OrganisationType;
 import com.foodloop.backend.organization.entity.OrganisationVerificationStatus;
+import jakarta.persistence.LockModeType;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -15,6 +16,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 
 import java.lang.reflect.Method;
@@ -126,5 +128,18 @@ class FoodDonationRepositoryTest {
 
         assertNotNull(entityGraph);
         assertArrayEquals(new String[]{"providerOrganisation"}, entityGraph.attributePaths());
+    }
+
+    @Test
+    @DisplayName("Should configure @Lock(PESSIMISTIC_WRITE) on findByIdForUpdate")
+    void shouldConfigurePessimisticWriteLockOnFindByIdForUpdate() throws NoSuchMethodException {
+        Method method = FoodDonationRepository.class.getMethod("findByIdForUpdate", UUID.class);
+        Lock lockAnnotation = method.getAnnotation(Lock.class);
+        Query queryAnnotation = method.getAnnotation(Query.class);
+
+        assertNotNull(lockAnnotation);
+        assertEquals(LockModeType.PESSIMISTIC_WRITE, lockAnnotation.value());
+        assertNotNull(queryAnnotation);
+        assertTrue(queryAnnotation.value().contains("d.id = :donationId"));
     }
 }

@@ -2,6 +2,8 @@ package com.foodloop.backend.common.exception;
 
 import com.foodloop.backend.common.response.ApiResponse;
 import com.foodloop.backend.donation.exception.InvalidDonationOperationException;
+import com.foodloop.backend.request.exception.InsufficientDonationQuantityException;
+import com.foodloop.backend.request.exception.InvalidDonationRequestException;
 import jakarta.persistence.OptimisticLockException;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
@@ -102,6 +104,24 @@ public class GlobalExceptionHandler {
         logger.warn("Invalid donation operation: {}", ex.getMessage());
         return ResponseEntity
                 .status(HttpStatus.BAD_REQUEST)
+                .body(ApiResponse.error(ex.getMessage()));
+    }
+
+    @ExceptionHandler(InvalidDonationRequestException.class)
+    public ResponseEntity<ApiResponse<Void>> handleInvalidDonationRequestException(InvalidDonationRequestException ex) {
+        logger.warn("Invalid donation request operation: {}", ex.getMessage());
+        return ResponseEntity
+                .status(HttpStatus.BAD_REQUEST)
+                .body(ApiResponse.error(ex.getMessage()));
+    }
+
+    @ExceptionHandler(InsufficientDonationQuantityException.class)
+    public ResponseEntity<ApiResponse<Void>> handleInsufficientDonationQuantityException(
+            InsufficientDonationQuantityException ex
+    ) {
+        logger.warn("Donation quantity conflict: {}", ex.getMessage());
+        return ResponseEntity
+                .status(HttpStatus.CONFLICT)
                 .body(ApiResponse.error(ex.getMessage()));
     }
 

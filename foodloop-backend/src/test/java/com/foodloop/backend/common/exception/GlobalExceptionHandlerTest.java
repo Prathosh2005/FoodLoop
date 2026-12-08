@@ -1,6 +1,8 @@
 package com.foodloop.backend.common.exception;
 
 import com.foodloop.backend.common.response.ApiResponse;
+import com.foodloop.backend.request.exception.InsufficientDonationQuantityException;
+import com.foodloop.backend.request.exception.InvalidDonationRequestException;
 import jakarta.persistence.OptimisticLockException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -151,5 +153,28 @@ class GlobalExceptionHandlerTest {
         assertEquals(HttpStatus.CONFLICT, jpaResponse.getStatusCode());
         assertNotNull(jpaResponse.getBody());
         assertFalse(jpaResponse.getBody().isSuccess());
+    }
+
+    @Test
+    @DisplayName("Should handle InsufficientDonationQuantityException (409) and InvalidDonationRequestException (400)")
+    void shouldHandleDonationRequestExceptions() {
+        InsufficientDonationQuantityException conflictEx =
+                new InsufficientDonationQuantityException("Insufficient remaining donation quantity");
+        ResponseEntity<ApiResponse<Void>> conflictResponse =
+                exceptionHandler.handleInsufficientDonationQuantityException(conflictEx);
+
+        assertEquals(HttpStatus.CONFLICT, conflictResponse.getStatusCode());
+        assertNotNull(conflictResponse.getBody());
+        assertFalse(conflictResponse.getBody().isSuccess());
+        assertTrue(conflictResponse.getBody().getMessage().contains("Insufficient"));
+
+        InvalidDonationRequestException badRequestEx =
+                new InvalidDonationRequestException("Only PENDING requests can be approved");
+        ResponseEntity<ApiResponse<Void>> badRequestResponse =
+                exceptionHandler.handleInvalidDonationRequestException(badRequestEx);
+
+        assertEquals(HttpStatus.BAD_REQUEST, badRequestResponse.getStatusCode());
+        assertNotNull(badRequestResponse.getBody());
+        assertFalse(badRequestResponse.getBody().isSuccess());
     }
 }

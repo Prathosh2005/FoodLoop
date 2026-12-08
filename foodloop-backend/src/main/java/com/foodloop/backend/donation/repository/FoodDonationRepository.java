@@ -3,12 +3,14 @@ package com.foodloop.backend.donation.repository;
 import com.foodloop.backend.donation.entity.DonationStatus;
 import com.foodloop.backend.donation.entity.FoodCategory;
 import com.foodloop.backend.donation.entity.FoodDonation;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -112,4 +114,15 @@ public interface FoodDonationRepository extends JpaRepository<FoodDonation, UUID
             @Param("donationId") UUID donationId,
             @Param("currentTime") LocalDateTime currentTime
     );
+
+    /**
+     * Load a FoodDonation row with a PostgreSQL PESSIMISTIC_WRITE lock (SELECT ... FOR UPDATE)
+     * to serialize concurrent request submissions and approvals against the same donation.
+     *
+     * @param donationId ID of the food donation
+     * @return Optional containing the locked FoodDonation
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT d FROM FoodDonation d WHERE d.id = :donationId")
+    Optional<FoodDonation> findByIdForUpdate(@Param("donationId") UUID donationId);
 }
