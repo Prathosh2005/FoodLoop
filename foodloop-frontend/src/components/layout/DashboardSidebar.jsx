@@ -54,7 +54,7 @@ export function DashboardSidebar({
     <aside
       id="dashboard-sidebar-nav"
       className={cn(
-        'w-full flex-col border-b border-surface-border bg-white lg:flex lg:min-h-screen lg:w-64 lg:border-b-0 lg:border-r',
+        'w-full flex-col border-b border-surface-border bg-white/95 backdrop-blur-sm lg:flex lg:min-h-screen lg:w-64 lg:border-b-0 lg:border-r',
         isMobileOpen ? 'flex' : 'hidden',
       )}
     >

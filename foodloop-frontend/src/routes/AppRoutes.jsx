@@ -1,5 +1,7 @@
 import { Suspense, lazy } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
+import { ThemeBackground } from '../components/layout/ThemeBackground';
+import { Card } from '../components/ui/Card';
 import { LoadingIndicator } from '../components/ui/LoadingIndicator';
 import { ORGANISATION_TYPES, USER_ROLES } from '../constants/apiConfig';
 import { ROUTE_PATHS } from '../constants/routes';
@@ -40,8 +42,11 @@ const UnauthorizedPage = lazy(() =>
 
 function RouteLoadingFallback() {
   return (
-    <div className="flex min-h-[50vh] items-center justify-center">
-      <LoadingIndicator label="Loading page..." />
+    <div className="relative isolate flex min-h-screen items-center justify-center px-4">
+      <ThemeBackground variant="public" />
+      <Card padding="lg" className="shadow-elevated">
+        <LoadingIndicator label="Loading page..." />
+      </Card>
     </div>
   );
 }

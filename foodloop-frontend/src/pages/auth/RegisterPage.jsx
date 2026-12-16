@@ -11,6 +11,7 @@ import {
   HeartHandshake,
 } from 'lucide-react';
 import { Badge, Button, Card, Input, LoadingIndicator } from '../../components/ui';
+import { HERO_FOOD_RESCUE_MEDIA } from '../../constants/foodMedia';
 import { ORGANISATION_TYPES } from '../../constants/apiConfig';
 import { ROUTE_PATHS } from '../../constants/routes';
 import { useAuth } from '../../hooks/useAuth';
@@ -144,8 +145,23 @@ export function RegisterPage() {
   }
 
   return (
-    <section className="mx-auto max-w-2xl px-4 py-12 sm:px-6 sm:py-16">
+    <section className="mx-auto max-w-2xl px-4 py-10 sm:px-6 sm:py-14">
       <Card padding="lg" className="shadow-elevated">
+        <div className="relative mb-6 overflow-hidden rounded-2xl border border-surface-border bg-surface-sand">
+          <img
+            src={HERO_FOOD_RESCUE_MEDIA.src}
+            alt={HERO_FOOD_RESCUE_MEDIA.alt}
+            decoding="async"
+            className="h-36 w-full object-cover object-center sm:h-44"
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-surface-border bg-white/95 px-4 py-2.5 text-xs">
+            <span className="font-semibold text-slate-900">
+              Verified Surplus Food Network Onboarding
+            </span>
+            <span className="font-medium text-brand-800">Providers &amp; Charitable NGOs</span>
+          </div>
+        </div>
+
         <div className="space-y-2 text-center">
           <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-brand-50 text-brand-700">
             <Building2 className="h-5 w-5" aria-hidden="true" />

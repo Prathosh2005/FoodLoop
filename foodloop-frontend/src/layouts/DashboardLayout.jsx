@@ -3,6 +3,7 @@ import { Link, Outlet, useLocation } from 'react-router-dom';
 import { Bell, LogOut, Menu, UserCheck, X } from 'lucide-react';
 import { BrandMark } from '../components/common/BrandMark';
 import { DashboardSidebar } from '../components/layout/DashboardSidebar';
+import { ThemeBackground } from '../components/layout/ThemeBackground';
 import { VerificationStatusBanner } from '../components/layout/VerificationStatusBanner';
 import { Badge, Button } from '../components/ui';
 import { ORGANISATION_VERIFICATION_STATUSES } from '../constants/apiConfig';
@@ -54,8 +55,9 @@ function DashboardShell({ workspace = 'provider' }) {
   const badgeText = formatUnreadBadgeCount(unreadCount);
 
   return (
-    <div className="flex min-h-screen flex-col bg-surface-warm lg:flex-row">
-      <div className="flex items-center justify-between border-b border-surface-border bg-white px-4 py-3 lg:hidden">
+    <div className="relative isolate flex min-h-screen flex-col lg:flex-row">
+      <ThemeBackground variant="dashboard" />
+      <div className="flex items-center justify-between border-b border-surface-border bg-white/95 px-4 py-3 backdrop-blur-sm lg:hidden">
         <BrandMark />
         <button
           type="button"
@@ -86,7 +88,7 @@ function DashboardShell({ workspace = 'provider' }) {
       />
 
       <div className="flex flex-1 flex-col">
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-surface-border bg-white px-4 py-3.5 sm:px-8">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-surface-border bg-white/95 px-4 py-3.5 backdrop-blur-sm sm:px-8">
           <div className="flex flex-wrap items-center gap-2.5">
             <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-900">
               <UserCheck className="h-4 w-4 text-brand-700" aria-hidden="true" />

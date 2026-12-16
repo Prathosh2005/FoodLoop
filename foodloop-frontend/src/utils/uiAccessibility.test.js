@@ -153,3 +153,97 @@ test('DashboardSidebar exposes live routes and active tab resolution across work
     );
   }
 });
+
+test('global food-rescue background theme is locally bundled, non-interactive, and integrated across layouts', () => {
+  const themeBgSource = fs.readFileSync(
+    path.join(SRC_ROOT, 'components/layout/ThemeBackground.jsx'),
+    'utf8',
+  );
+  assert.match(themeBgSource, /aria-hidden="true"/);
+  assert.match(themeBgSource, /pointer-events-none/);
+  assert.match(themeBgSource, /-z-10/);
+  assert.match(themeBgSource, /fresh-harvest-ambient\.jpg/);
+  assert.equal(/https?:\/\//.test(themeBgSource), false);
+
+  const publicLayoutSource = fs.readFileSync(
+    path.join(SRC_ROOT, 'layouts/PublicLayout.jsx'),
+    'utf8',
+  );
+  assert.match(publicLayoutSource, /relative isolate/);
+  assert.match(publicLayoutSource, /<ThemeBackground\b/);
+
+  const dashboardLayoutSource = fs.readFileSync(
+    path.join(SRC_ROOT, 'layouts/DashboardLayout.jsx'),
+    'utf8',
+  );
+  assert.match(dashboardLayoutSource, /relative isolate/);
+  assert.match(dashboardLayoutSource, /<ThemeBackground\b/);
+
+  const landingSource = fs.readFileSync(
+    path.join(SRC_ROOT, 'pages/shared/LandingPage.jsx'),
+    'utf8',
+  );
+  assert.match(landingSource, /HERO_FOOD_RESCUE_MEDIA/);
+  assert.match(landingSource, /FEATURED_FOOD_CATEGORIES/);
+  assert.match(landingSource, /COMMUNITY_REDISTRIBUTION_MEDIA/);
+  assert.equal(/https?:\/\//.test(landingSource), false);
+});
+
+test('image-led food category media assets exist locally, cover all categories cleanly, and integrate across dashboards', () => {
+  const foodMediaSource = fs.readFileSync(
+    path.join(SRC_ROOT, 'constants/foodMedia.js'),
+    'utf8',
+  );
+  assert.equal(/https?:\/\//.test(foodMediaSource), false);
+
+  for (const category of [
+    'COOKED_MEALS',
+    'BAKERY',
+    'FRUITS',
+    'VEGETABLES',
+    'DAIRY',
+    'PACKAGED_FOOD',
+    'BEVERAGES',
+    'OTHER',
+  ]) {
+    assert.match(
+      foodMediaSource,
+      new RegExp(`\\b${category}:`),
+      `foodMedia.js must map category ${category}`,
+    );
+  }
+
+  const assetImports = [...foodMediaSource.matchAll(/from\s+['"]\.\.\/assets\/([^'"]+)['"]/g)];
+  assert.ok(assetImports.length >= 9, 'foodMedia.js must import local optimised food photography');
+  for (const match of assetImports) {
+    const assetPath = path.join(SRC_ROOT, 'assets', match[1]);
+    assert.ok(fs.existsSync(assetPath), `Missing local asset file: ${assetPath}`);
+  }
+
+  const categoryPhotoSource = fs.readFileSync(
+    path.join(SRC_ROOT, 'components/common/CategoryFoodPhoto.jsx'),
+    'utf8',
+  );
+  assert.match(categoryPhotoSource, /Category Visual/);
+  assert.match(categoryPhotoSource, /Sample/);
+
+  for (const relPath of [
+    'pages/auth/LoginPage.jsx',
+    'pages/auth/RegisterPage.jsx',
+    'components/provider/DonationListItem.jsx',
+    'components/provider/DonationDetailModal.jsx',
+    'pages/provider/ProviderDashboardPage.jsx',
+    'components/ngo/DiscoveryDonationCard.jsx',
+    'components/ngo/NgoDonationDetailModal.jsx',
+    'components/ngo/NgoPickupsSection.jsx',
+    'components/ngo/NgoAnalyticsSection.jsx',
+    'pages/admin/AdminDashboardPage.jsx',
+  ]) {
+    const src = fs.readFileSync(path.join(SRC_ROOT, relPath), 'utf8');
+    assert.match(
+      src,
+      /(CategoryFoodPhoto|FOOD_CATEGORY_MEDIA|HERO_FOOD_RESCUE_MEDIA|COMMUNITY_REDISTRIBUTION_MEDIA)/,
+      `${relPath} must integrate local food-rescue imagery`,
+    );
+  }
+});

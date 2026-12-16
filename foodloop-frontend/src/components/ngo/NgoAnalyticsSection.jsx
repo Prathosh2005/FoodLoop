@@ -19,6 +19,7 @@ import {
   YAxis,
 } from 'recharts';
 import { ORGANISATION_TYPES } from '../../constants/apiConfig';
+import { HERO_FOOD_RESCUE_MEDIA } from '../../constants/foodMedia';
 import {
   getMyCategoryBreakdown,
   getMyImpactOverview,
@@ -242,18 +243,27 @@ export function NgoAnalyticsSection({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900">
-            Organisation Verified Rescue Impact
-          </h2>
-          <p className="text-xs text-slate-600">
-            Scoped exclusively to collections QR-verified by{' '}
-            <strong className="text-slate-800">
-              {overview?.organisationName || breakdown?.organisationName || 'your NGO'}
-            </strong>
-            .
-          </p>
+      <Card padding="md" className="flex flex-wrap items-center justify-between gap-4 border-brand-200/80">
+        <div className="flex items-center gap-4">
+          <img
+            src={HERO_FOOD_RESCUE_MEDIA.src}
+            alt={HERO_FOOD_RESCUE_MEDIA.alt}
+            loading="lazy"
+            decoding="async"
+            className="hidden h-16 w-28 shrink-0 rounded-xl border border-surface-border object-cover object-center sm:block"
+          />
+          <div>
+            <h2 className="text-lg font-bold text-slate-900">
+              Organisation Verified Rescue Impact
+            </h2>
+            <p className="text-xs text-slate-600">
+              Scoped exclusively to collections QR-verified by{' '}
+              <strong className="text-slate-800">
+                {overview?.organisationName || breakdown?.organisationName || 'your NGO'}
+              </strong>
+              .
+            </p>
+          </div>
         </div>
 
         <Button
@@ -273,7 +283,7 @@ export function NgoAnalyticsSection({
           />
           <span>Refresh Analytics</span>
         </Button>
-      </div>
+      </Card>
 
       <AnalyticsSummaryCards
         verificationStatus={verificationStatus}

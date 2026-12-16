@@ -29,6 +29,7 @@ import {
 } from '../../utils/ngoRequestUtils';
 import { DonationStatusBadge } from '../provider/DonationStatusBadge';
 import { RequestStatusBadge } from '../provider/RequestStatusBadge';
+import { CategoryFoodPhoto } from '../common/CategoryFoodPhoto';
 import { Button, Card, Input, LoadingIndicator, Modal, Textarea } from '../ui';
 
 export function NgoDonationDetailModal({
@@ -302,6 +303,11 @@ export function NgoDonationDetailModal({
                 </div>
                 <DonationStatusBadge status={donation.status} />
               </div>
+
+              <CategoryFoodPhoto
+                foodCategory={donation.foodCategory}
+                aspectClass="aspect-[21/9]"
+              />
 
               <dl className="grid gap-4 rounded-xl border border-surface-border bg-surface-warm p-4 text-sm sm:grid-cols-2">
                 <div>

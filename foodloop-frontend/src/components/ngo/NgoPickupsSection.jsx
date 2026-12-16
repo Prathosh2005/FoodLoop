@@ -22,6 +22,7 @@ import {
 } from '../../utils/ngoPickupUtils';
 import { canVerifyCollection } from '../../utils/ngoVerificationUtils';
 import { getPaginationMeta, resolveRecoveryPage } from '../../utils/paginationUtils';
+import { COMMUNITY_REDISTRIBUTION_MEDIA } from '../../constants/foodMedia';
 import { Button, Card, LoadingIndicator, Select } from '../ui';
 import { NgoCollectionVerificationModal } from './NgoCollectionVerificationModal';
 import { NgoPickupDetailModal } from './NgoPickupDetailModal';
@@ -183,6 +184,26 @@ export function NgoPickupsSection({
 
   return (
     <section aria-label="My NGO pickups" className="space-y-5">
+      <Card padding="none" className="overflow-hidden border-brand-200/80">
+        <div className="flex flex-col sm:flex-row sm:items-center">
+          <img
+            src={COMMUNITY_REDISTRIBUTION_MEDIA.src}
+            alt={COMMUNITY_REDISTRIBUTION_MEDIA.alt}
+            loading="lazy"
+            decoding="async"
+            className="h-28 w-full shrink-0 object-cover object-center sm:h-24 sm:w-44"
+          />
+          <div className="p-4 sm:px-6">
+            <p className="text-xs font-semibold uppercase tracking-wider text-brand-700">
+              Pickup &amp; Handover Operations
+            </p>
+            <p className="mt-0.5 text-sm font-semibold text-slate-900">
+              Coordinate active collection schedules and verify handovers via one-time QR tokens
+            </p>
+          </div>
+        </div>
+      </Card>
+
       <Card padding="md" className="border-surface-border bg-white">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div className="w-full sm:max-w-xs">

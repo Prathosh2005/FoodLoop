@@ -32,6 +32,7 @@ import {
   MAX_ADMIN_KEYWORD_LENGTH,
   ORGANISATION_VERIFICATION_STATUSES,
 } from '../../constants/apiConfig';
+import { COMMUNITY_REDISTRIBUTION_MEDIA } from '../../constants/foodMedia';
 import { useNotifications } from '../../context/NotificationContext';
 import { useAuth } from '../../hooks/useAuth';
 import { listAdminOrganisations } from '../../services/adminOrganisationService';
@@ -345,6 +346,27 @@ export function AdminDashboardPage() {
         <NotificationsSection onNavigateTab={handleSelectTab} />
       ) : (
         <>
+
+      <Card padding="sm" className="border-brand-200/70 bg-white">
+        <div className="flex items-center gap-4">
+          <img
+            src={COMMUNITY_REDISTRIBUTION_MEDIA.src}
+            alt={COMMUNITY_REDISTRIBUTION_MEDIA.alt}
+            loading="lazy"
+            decoding="async"
+            className="hidden h-14 w-24 shrink-0 rounded-lg border border-surface-border object-cover object-center sm:block"
+          />
+          <div className="space-y-0.5">
+            <p className="text-xs font-semibold uppercase tracking-wider text-brand-700">
+              Trust &amp; Verification Governance
+            </p>
+            <p className="text-xs text-slate-600">
+              Verify legitimate food providers and charitable NGOs before marketplace and pickup
+              operations become active.
+            </p>
+          </div>
+        </div>
+      </Card>
 
       {/* Overview Summary Cards backed strictly by backend totalElements */}
       {summaryError ? (

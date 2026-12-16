@@ -10,6 +10,7 @@ import { DonationList } from '../../components/provider/DonationList';
 import { IncomingRequestsModal } from '../../components/provider/IncomingRequestsModal';
 import { ProviderPickupsSection } from '../../components/provider/ProviderPickupsSection';
 import { ORGANISATION_VERIFICATION_STATUSES } from '../../constants/apiConfig';
+import { FOOD_CATEGORY_MEDIA } from '../../constants/foodMedia';
 import { useNotifications } from '../../context/NotificationContext';
 import { useAuth } from '../../hooks/useAuth';
 import {
@@ -400,6 +401,31 @@ export function ProviderDashboardPage() {
           </div>
         </Card>
       )}
+
+      <Card padding="none" className="overflow-hidden border-brand-200/80">
+        <div className="flex flex-col sm:flex-row sm:items-center">
+          <img
+            src={FOOD_CATEGORY_MEDIA.COOKED_MEALS.src}
+            alt={FOOD_CATEGORY_MEDIA.COOKED_MEALS.alt}
+            loading="lazy"
+            decoding="async"
+            className="h-32 w-full shrink-0 object-cover object-center sm:h-28 sm:w-48"
+          />
+          <div className="flex flex-1 flex-wrap items-center justify-between gap-3 p-4 sm:px-6">
+            <div className="space-y-1">
+              <p className="text-xs font-semibold uppercase tracking-wider text-brand-700">
+                Provider Surplus Dispatch
+              </p>
+              <h2 className="text-base font-bold text-slate-900">
+                Track batches from kitchen prep to verified NGO pickup
+              </h2>
+              <p className="text-xs text-slate-600">
+                Category thumbnails accompany each batch so teams scan donations clearly.
+              </p>
+            </div>
+          </div>
+        </div>
+      </Card>
 
       <AnalyticsSummaryCards
         verificationStatus={organisationVerificationStatus}

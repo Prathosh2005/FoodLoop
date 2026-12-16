@@ -10,7 +10,7 @@ export function PageHeading({
   return (
     <div
       className={cn(
-        'flex flex-col gap-4 border-b border-surface-border pb-6 sm:flex-row sm:items-end sm:justify-between',
+        'flex flex-col gap-4 rounded-2xl border border-surface-border bg-white/90 px-5 py-4 shadow-card backdrop-blur-sm sm:flex-row sm:items-end sm:justify-between sm:px-6 sm:py-5',
         className,
       )}
     >

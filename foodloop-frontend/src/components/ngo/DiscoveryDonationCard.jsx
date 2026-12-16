@@ -4,6 +4,7 @@ import {
   getFoodCategoryLabel,
   getQuantityUnitLabel,
 } from '../../utils/donationUtils';
+import { CategoryFoodPhoto } from '../common/CategoryFoodPhoto';
 import { Button, Card } from '../ui';
 import { DonationStatusBadge } from '../provider/DonationStatusBadge';
 
@@ -11,6 +12,10 @@ export function DiscoveryDonationCard({ donation, onViewDetails }) {
   return (
     <Card padding="md" className="flex h-full flex-col justify-between gap-4 transition-shadow hover:shadow-elevated">
       <div className="space-y-3">
+        <CategoryFoodPhoto
+          foodCategory={donation.foodCategory}
+          aspectClass="aspect-[16/10]"
+        />
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0 space-y-1">
             <h3 className="text-base font-bold text-slate-900">{donation.title}</h3>

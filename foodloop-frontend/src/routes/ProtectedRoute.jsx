@@ -1,4 +1,6 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
+import { ThemeBackground } from '../components/layout/ThemeBackground';
+import { Card } from '../components/ui/Card';
 import { LoadingIndicator } from '../components/ui/LoadingIndicator';
 import { ROUTE_PATHS } from '../constants/routes';
 import { useAuth } from '../hooks/useAuth';
@@ -41,8 +43,11 @@ export function ProtectedRoute({
 
   if (decision === ROUTE_ACCESS.LOADING) {
     return (
-      <div className="flex min-h-[50vh] items-center justify-center">
-        <LoadingIndicator label="Verifying workspace access..." />
+      <div className="relative isolate flex min-h-screen items-center justify-center px-4">
+        <ThemeBackground variant="dashboard" />
+        <Card padding="lg" className="shadow-elevated">
+          <LoadingIndicator label="Verifying workspace access..." />
+        </Card>
       </div>
     );
   }
@@ -68,8 +73,10 @@ export function PublicOnlyRoute({ children = null }) {
 
   if (!isAuthReady) {
     return (
-      <div className="flex min-h-[40vh] items-center justify-center">
-        <LoadingIndicator label="Checking session..." />
+      <div className="flex min-h-[40vh] items-center justify-center px-4">
+        <Card padding="lg" className="shadow-elevated">
+          <LoadingIndicator label="Checking session..." />
+        </Card>
       </div>
     );
   }

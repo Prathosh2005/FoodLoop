@@ -11,6 +11,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { Button, LoadingIndicator, Modal } from '../ui';
+import { CategoryFoodPhoto } from '../common/CategoryFoodPhoto';
 import { cancelDonation, getDonationById, publishDonation } from '../../services/donationService';
 import { canDonationHaveRequests } from '../../utils/donationRequestUtils';
 import {
@@ -178,6 +179,11 @@ export function DonationDetailModal({
                 </div>
                 <DonationStatusBadge status={donation.status} />
               </div>
+
+              <CategoryFoodPhoto
+                foodCategory={donation.foodCategory}
+                aspectClass="aspect-[21/9]"
+              />
 
               {actionError && (
                 <div

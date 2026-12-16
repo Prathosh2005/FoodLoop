@@ -1,4 +1,5 @@
 import { CalendarClock, ClipboardList, Edit3, Eye, Send, XCircle } from 'lucide-react';
+import { CategoryFoodPhoto } from '../common/CategoryFoodPhoto';
 import { Button, Card } from '../ui';
 import { DONATION_STATUSES } from '../../constants/apiConfig';
 import { canDonationHaveRequests } from '../../utils/donationRequestUtils';
@@ -36,7 +37,12 @@ export function DonationListItem({
 
   return (
     <Card padding="md" className="transition-shadow hover:shadow-elevated">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center lg:justify-between">
+        <CategoryFoodPhoto
+          foodCategory={donation.foodCategory}
+          compact
+          className="w-full shrink-0 sm:w-32 md:w-36"
+        />
         <div className="min-w-0 flex-1 space-y-2">
           <div className="flex flex-wrap items-center gap-2.5">
             <h3 className="text-base font-bold text-slate-900">{donation.title}</h3>
