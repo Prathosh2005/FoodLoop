@@ -4,6 +4,9 @@ import com.foodloop.backend.organization.entity.Organisation;
 import com.foodloop.backend.organization.entity.OrganisationType;
 import com.foodloop.backend.organization.entity.OrganisationVerificationStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -14,7 +17,16 @@ import java.util.UUID;
  * Data access repository for Organisation entities.
  */
 @Repository
-public interface OrganisationRepository extends JpaRepository<Organisation, UUID> {
+public interface OrganisationRepository extends JpaRepository<Organisation, UUID>, JpaSpecificationExecutor<Organisation> {
+
+    /**
+     * Retrieve a single organisation along with its optional reviewing administrator for admin detail views.
+     *
+     * @param id Unique organisation ID
+     * @return Optional containing the Organisation if found
+     */
+    @Query("SELECT o FROM Organisation o LEFT JOIN FETCH o.reviewedBy WHERE o.id = :id")
+    Optional<Organisation> findByIdWithReviewer(@Param("id") UUID id);
 
     /**
      * Retrieve all organizations of a given type (PROVIDER or NGO).
@@ -53,6 +65,11 @@ public interface OrganisationRepository extends JpaRepository<Organisation, UUID
     boolean existsByRegistrationNumber(String registrationNumber);
 
     /**
+     * Check case-insensitively if an organization with the given registration number exists.
+     */
+    boolean existsByRegistrationNumberIgnoreCase(String registrationNumber);
+
+    /**
      * Find an organization by its unique registration number.
      *
      * @param registrationNumber Official registration number
@@ -67,6 +84,11 @@ public interface OrganisationRepository extends JpaRepository<Organisation, UUID
      * @return true if already registered, false otherwise
      */
     boolean existsByEmail(String email);
+
+    /**
+     * Check case-insensitively if an organization with the given email address exists.
+     */
+    boolean existsByEmailIgnoreCase(String email);
 
     /**
      * Find an organization by its official contact email.

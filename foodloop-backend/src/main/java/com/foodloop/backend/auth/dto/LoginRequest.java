@@ -1,5 +1,6 @@
 package com.foodloop.backend.auth.dto;
 
+import com.foodloop.backend.auth.validation.AuthInputNormalizer;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 
@@ -19,7 +20,7 @@ public class LoginRequest {
     }
 
     public LoginRequest(String email, String password) {
-        this.email = email;
+        this.email = AuthInputNormalizer.normalizeEmail(email);
         this.password = password;
     }
 
@@ -28,7 +29,7 @@ public class LoginRequest {
     }
 
     public void setEmail(String email) {
-        this.email = email;
+        this.email = AuthInputNormalizer.normalizeEmail(email);
     }
 
     public String getPassword() {

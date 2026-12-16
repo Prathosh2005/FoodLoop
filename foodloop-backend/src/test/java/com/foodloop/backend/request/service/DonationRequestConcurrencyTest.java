@@ -164,12 +164,14 @@ class DonationRequestConcurrencyTest {
         AtomicReference<BigDecimal> committedApprovedSum = new AtomicReference<>(BigDecimal.ZERO);
 
         when(organisationRepository.findById(providerOrg.getId())).thenReturn(Optional.of(providerOrg));
-        when(donationRequestRepository.findByIdWithDetails(req1Id)).thenReturn(Optional.of(req1));
-        when(donationRequestRepository.findByIdWithDetails(req2Id)).thenReturn(Optional.of(req2));
+        when(donationRequestRepository.findFoodDonationIdById(req1Id)).thenReturn(Optional.of(donationId));
+        when(donationRequestRepository.findFoodDonationIdById(req2Id)).thenReturn(Optional.of(donationId));
         when(foodDonationRepository.findByIdForUpdate(donationId)).thenAnswer(inv -> {
             rowLock.lock();
             return Optional.of(donation);
         });
+        when(donationRequestRepository.findByIdForUpdate(req1Id)).thenReturn(Optional.of(req1));
+        when(donationRequestRepository.findByIdForUpdate(req2Id)).thenReturn(Optional.of(req2));
         when(donationRequestRepository.sumApprovedQuantityByDonationId(donationId))
                 .thenAnswer(inv -> committedApprovedSum.get());
         when(donationRequestRepository.saveAndFlush(any(DonationRequest.class))).thenAnswer(inv -> {

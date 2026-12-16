@@ -25,6 +25,10 @@ Get-Content $envFile | ForEach-Object {
     }
 }
 
+if (-not $env:SPRING_PROFILES_ACTIVE) {
+    $env:SPRING_PROFILES_ACTIVE = "dev"
+}
+
 if (-not $env:DB_PASSWORD -or -not $env:FOODLOOP_JWT_SECRET) {
     Write-Error "Required environment variables are missing from .env"
     exit 1

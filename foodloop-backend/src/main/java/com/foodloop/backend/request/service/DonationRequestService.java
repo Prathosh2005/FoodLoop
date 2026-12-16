@@ -4,11 +4,13 @@ import com.foodloop.backend.auth.security.CustomUserDetails;
 import com.foodloop.backend.common.exception.DuplicateResourceException;
 import com.foodloop.backend.common.exception.ResourceNotFoundException;
 import com.foodloop.backend.common.response.PagedResponse;
+import com.foodloop.backend.donation.dto.FoodDonationResponse;
 import com.foodloop.backend.donation.entity.DonationStatus;
 import com.foodloop.backend.donation.entity.FoodDonation;
 import com.foodloop.backend.donation.entity.QuantityUnit;
 import com.foodloop.backend.donation.exception.FoodDonationNotFoundException;
 import com.foodloop.backend.donation.repository.FoodDonationRepository;
+import com.foodloop.backend.notification.service.NotificationService;
 import com.foodloop.backend.organization.entity.Organisation;
 import com.foodloop.backend.organization.entity.OrganisationType;
 import com.foodloop.backend.organization.repository.OrganisationRepository;
@@ -63,6 +65,7 @@ public class DonationRequestService {
     private final FoodDonationRepository foodDonationRepository;
     private final OrganisationRepository organisationRepository;
     private final OrganisationVerificationService organisationVerificationService;
+    private final NotificationService notificationService;
     private final Clock clock;
 
     public DonationRequestService(
@@ -76,7 +79,25 @@ public class DonationRequestService {
                 foodDonationRepository,
                 organisationRepository,
                 organisationVerificationService,
-                Clock.systemDefaultZone()
+                Clock.systemDefaultZone(),
+                null
+        );
+    }
+
+    public DonationRequestService(
+            DonationRequestRepository donationRequestRepository,
+            FoodDonationRepository foodDonationRepository,
+            OrganisationRepository organisationRepository,
+            OrganisationVerificationService organisationVerificationService,
+            Clock clock
+    ) {
+        this(
+                donationRequestRepository,
+                foodDonationRepository,
+                organisationRepository,
+                organisationVerificationService,
+                clock,
+                null
         );
     }
 
@@ -86,13 +107,15 @@ public class DonationRequestService {
             FoodDonationRepository foodDonationRepository,
             OrganisationRepository organisationRepository,
             OrganisationVerificationService organisationVerificationService,
-            Clock clock
+            Clock clock,
+            NotificationService notificationService
     ) {
         this.donationRequestRepository = donationRequestRepository;
         this.foodDonationRepository = foodDonationRepository;
         this.organisationRepository = organisationRepository;
         this.organisationVerificationService = organisationVerificationService;
         this.clock = clock != null ? clock : Clock.systemDefaultZone();
+        this.notificationService = notificationService;
     }
 
     /**
@@ -172,6 +195,18 @@ public class DonationRequestService {
             );
         }
 
+        BigDecimal alreadyApproved = donationRequestRepository.sumApprovedQuantityByDonationId(donation.getId());
+        BigDecimal remainingQuantity = FoodDonationResponse.calculateRemainingQuantity(
+                donation.getQuantity(),
+                alreadyApproved
+        );
+        if (requestedQuantity.compareTo(remainingQuantity) > 0) {
+            throw new InsufficientDonationQuantityException(
+                    "Insufficient remaining donation quantity. Requested: " + requestedQuantity
+                            + ", Remaining: " + remainingQuantity
+            );
+        }
+
         String sanitizedMessage = normalizeOptionalText(requestDto.getMessage());
 
         DonationRequest donationRequest = new DonationRequest(
@@ -185,6 +220,9 @@ public class DonationRequestService {
         );
 
         DonationRequest saved = donationRequestRepository.save(donationRequest);
+        if (notificationService != null) {
+            notificationService.notifyDonationRequestCreated(saved);
+        }
         return DonationRequestResponse.fromEntity(saved);
     }
 
@@ -261,6 +299,9 @@ public class DonationRequestService {
         }
 
         DonationRequest saved = donationRequestRepository.save(request);
+        if (notificationService != null) {
+            notificationService.notifyDonationRequestCancelled(saved);
+        }
         return DonationRequestResponse.fromEntity(saved);
     }
 
@@ -299,9 +340,10 @@ public class DonationRequestService {
     }
 
     /**
-     * Approves a PENDING donation request inside a transaction while holding a PESSIMISTIC_WRITE lock
-     * on the parent FoodDonation row. Prevents concurrent over-reservation and transitions the donation
-     * to FULLY_RESERVED when total approved quantity equals total donation quantity.
+     * Approves a PENDING donation request inside a transaction using a scalar preflight lookup
+     * followed by canonical PESSIMISTIC_WRITE lock acquisition: FoodDonation -> DonationRequest.
+     * Prevents Hibernate L1 stale reads, prevents concurrent over-reservation, and transitions the
+     * donation to FULLY_RESERVED when total approved quantity equals total donation quantity.
      */
     @Transactional
     public DonationRequestResponse approveRequest(UUID requestId) {
@@ -313,18 +355,26 @@ public class DonationRequestService {
             throw new IllegalArgumentException("Request ID cannot be null");
         }
 
-        DonationRequest request = donationRequestRepository.findByIdWithDetails(requestId)
+        UUID donationId = donationRequestRepository.findFoodDonationIdById(requestId)
                 .orElseThrow(() -> new DonationRequestNotFoundException(requestId));
 
-        FoodDonation associatedDonation = request.getFoodDonation();
-        if (associatedDonation == null
-                || associatedDonation.getProviderOrganisation() == null
-                || !associatedDonation.getProviderOrganisation().getId().equals(providerOrg.getId())) {
-            throw new DonationRequestNotFoundException(requestId);
+        // Canonical lock order: 1. FoodDonation -> 2. DonationRequest
+        FoodDonation lockedDonation = foodDonationRepository.findByIdForUpdate(donationId)
+                .orElseThrow(() -> new FoodDonationNotFoundException(donationId));
+        DonationRequest lockedRequest = donationRequestRepository.findByIdForUpdate(requestId)
+                .orElseThrow(() -> new DonationRequestNotFoundException(requestId));
+
+        if (lockedRequest.getFoodDonation() == null
+                || !lockedRequest.getFoodDonation().getId().equals(lockedDonation.getId())) {
+            throw new InvalidDonationRequestException(
+                    "Donation request is no longer associated with the expected food donation"
+            );
         }
 
-        FoodDonation lockedDonation = foodDonationRepository.findByIdForUpdate(associatedDonation.getId())
-                .orElseThrow(() -> new FoodDonationNotFoundException(associatedDonation.getId()));
+        if (lockedDonation.getProviderOrganisation() == null
+                || !lockedDonation.getProviderOrganisation().getId().equals(providerOrg.getId())) {
+            throw new DonationRequestNotFoundException(requestId);
+        }
 
         if (lockedDonation.getStatus() == DonationStatus.FULLY_RESERVED) {
             throw new InsufficientDonationQuantityException(
@@ -344,13 +394,13 @@ public class DonationRequestService {
             throw new InvalidDonationRequestException("Cannot approve request for an expired donation");
         }
 
-        if (request.getStatus() != DonationRequestStatus.PENDING) {
+        if (lockedRequest.getStatus() != DonationRequestStatus.PENDING) {
             throw new InvalidDonationRequestException(
-                    "Only PENDING requests can be approved. Current status: " + request.getStatus()
+                    "Only PENDING requests can be approved. Current status: " + lockedRequest.getStatus()
             );
         }
 
-        if (request.getQuantityUnit() != lockedDonation.getQuantityUnit()) {
+        if (lockedRequest.getQuantityUnit() != lockedDonation.getQuantityUnit()) {
             throw new InvalidDonationRequestException(
                     "Request quantity unit does not match donation quantity unit"
             );
@@ -362,25 +412,29 @@ public class DonationRequestService {
         }
 
         BigDecimal remainingQuantity = lockedDonation.getQuantity().subtract(alreadyApproved);
-        if (request.getRequestedQuantity().compareTo(remainingQuantity) > 0) {
+        if (lockedRequest.getRequestedQuantity().compareTo(remainingQuantity) > 0) {
             throw new InsufficientDonationQuantityException(
-                    "Insufficient remaining donation quantity. Requested: " + request.getRequestedQuantity()
+                    "Insufficient remaining donation quantity. Requested: " + lockedRequest.getRequestedQuantity()
                             + ", Remaining: " + remainingQuantity
             );
         }
 
         try {
-            request.transitionStatus(DonationRequestStatus.APPROVED);
+            lockedRequest.transitionStatus(DonationRequestStatus.APPROVED);
         } catch (IllegalStateException | IllegalArgumentException ex) {
             throw new InvalidDonationRequestException(ex.getMessage(), ex);
         }
 
-        DonationRequest savedRequest = donationRequestRepository.saveAndFlush(request);
+        DonationRequest savedRequest = donationRequestRepository.saveAndFlush(lockedRequest);
 
-        BigDecimal newApprovedTotal = alreadyApproved.add(request.getRequestedQuantity());
+        BigDecimal newApprovedTotal = alreadyApproved.add(lockedRequest.getRequestedQuantity());
         if (newApprovedTotal.compareTo(lockedDonation.getQuantity()) >= 0) {
             lockedDonation.transitionStatus(DonationStatus.FULLY_RESERVED);
             foodDonationRepository.save(lockedDonation);
+        }
+
+        if (notificationService != null) {
+            notificationService.notifyDonationRequestApproved(savedRequest);
         }
 
         return DonationRequestResponse.fromEntity(savedRequest);
@@ -427,6 +481,9 @@ public class DonationRequestService {
         }
 
         DonationRequest saved = donationRequestRepository.save(request);
+        if (notificationService != null) {
+            notificationService.notifyDonationRequestRejected(saved);
+        }
         return DonationRequestResponse.fromEntity(saved);
     }
 

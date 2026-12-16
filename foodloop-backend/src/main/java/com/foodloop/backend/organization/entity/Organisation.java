@@ -1,16 +1,28 @@
 package com.foodloop.backend.organization.entity;
 
 import com.foodloop.backend.common.base.BaseEntity;
+import com.foodloop.backend.organization.exception.InvalidOrganisationOperationException;
+import com.foodloop.backend.user.entity.User;
+import com.foodloop.backend.user.entity.UserRole;
+import com.foodloop.backend.user.entity.UserStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.ForeignKey;
+import jakarta.persistence.Index;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import jakarta.persistence.Version;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+
+import java.time.LocalDateTime;
 
 /**
  * Entity representing an organization on FoodLoop (either a food PROVIDER or an NGO).
@@ -22,6 +34,13 @@ import jakarta.validation.constraints.Size;
         uniqueConstraints = {
                 @UniqueConstraint(name = "uk_organisations_email", columnNames = "email"),
                 @UniqueConstraint(name = "uk_organisations_reg_num", columnNames = "registration_number")
+        },
+        indexes = {
+                @Index(name = "idx_organisations_verification_status", columnList = "verification_status"),
+                @Index(
+                        name = "idx_organisations_status_type_created",
+                        columnList = "verification_status, type, created_at"
+                )
         }
 )
 public class Organisation extends BaseEntity {
@@ -63,6 +82,28 @@ public class Organisation extends BaseEntity {
     @Enumerated(EnumType.STRING)
     @Column(name = "verification_status", nullable = false, length = 50)
     private OrganisationVerificationStatus verificationStatus;
+
+    @Column(name = "verified_at")
+    private LocalDateTime verifiedAt;
+
+    @Column(name = "reviewed_at")
+    private LocalDateTime reviewedAt;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(
+            name = "reviewed_by_user_id",
+            nullable = true,
+            foreignKey = @ForeignKey(name = "fk_organisations_reviewed_by_user")
+    )
+    private User reviewedBy;
+
+    @Size(max = 500, message = "Review reason cannot exceed 500 characters")
+    @Column(name = "review_reason", length = 500)
+    private String reviewReason;
+
+    @Version
+    @Column(name = "version")
+    private Long version;
 
     protected Organisation() {
         super();
@@ -150,8 +191,84 @@ public class Organisation extends BaseEntity {
         return verificationStatus;
     }
 
-    public void setVerificationStatus(OrganisationVerificationStatus verificationStatus) {
-        this.verificationStatus = verificationStatus;
+    public LocalDateTime getVerifiedAt() {
+        return verifiedAt;
+    }
+
+    public LocalDateTime getReviewedAt() {
+        return reviewedAt;
+    }
+
+    public User getReviewedBy() {
+        return reviewedBy;
+    }
+
+    public String getReviewReason() {
+        return reviewReason;
+    }
+
+    public Long getVersion() {
+        return version;
+    }
+
+    /**
+     * Applies an authoritative administrative verification decision from PENDING to
+     * either VERIFIED or REJECTED. Never modifies organisation identity, type, or
+     * registration number.
+     */
+    public void applyVerificationDecision(
+            OrganisationVerificationStatus targetStatus,
+            User reviewer,
+            String reasonOrNote,
+            LocalDateTime decisionTimestamp
+    ) {
+        if (targetStatus != OrganisationVerificationStatus.VERIFIED
+                && targetStatus != OrganisationVerificationStatus.REJECTED) {
+            throw new InvalidOrganisationOperationException(
+                    "Administrative verification target status must be VERIFIED or REJECTED"
+            );
+        }
+
+        if (this.verificationStatus != OrganisationVerificationStatus.PENDING) {
+            throw new InvalidOrganisationOperationException(
+                    "Only PENDING organisations can be verified or rejected. Current status: " + this.verificationStatus
+            );
+        }
+
+        if (reviewer == null
+                || reviewer.getId() == null
+                || reviewer.getRole() != UserRole.PLATFORM_ADMIN
+                || reviewer.getStatus() != UserStatus.ACTIVE
+                || reviewer.getOrganization() != null) {
+            throw new InvalidOrganisationOperationException(
+                    "Verification decision requires an active PLATFORM_ADMIN reviewer without an organisation"
+            );
+        }
+
+        if (decisionTimestamp == null) {
+            throw new InvalidOrganisationOperationException("Decision timestamp is required");
+        }
+
+        String normalizedReason = reasonOrNote != null ? reasonOrNote.trim() : null;
+        if (normalizedReason != null && normalizedReason.isEmpty()) {
+            normalizedReason = null;
+        }
+
+        if (normalizedReason != null && normalizedReason.length() > 500) {
+            throw new InvalidOrganisationOperationException("Review reason cannot exceed 500 characters");
+        }
+
+        if (targetStatus == OrganisationVerificationStatus.REJECTED && normalizedReason == null) {
+            throw new InvalidOrganisationOperationException("Rejection reason is required");
+        }
+
+        this.verificationStatus = targetStatus;
+        this.reviewedAt = decisionTimestamp;
+        this.reviewedBy = reviewer;
+        this.reviewReason = normalizedReason;
+        if (targetStatus == OrganisationVerificationStatus.VERIFIED) {
+            this.verifiedAt = decisionTimestamp;
+        }
     }
 
     public boolean isVerified() {

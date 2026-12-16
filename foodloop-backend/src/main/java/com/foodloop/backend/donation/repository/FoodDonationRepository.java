@@ -24,7 +24,9 @@ import java.util.UUID;
  * Data access repository for FoodDonation entities.
  */
 @Repository
-public interface FoodDonationRepository extends JpaRepository<FoodDonation, UUID>, JpaSpecificationExecutor<FoodDonation> {
+public interface FoodDonationRepository extends JpaRepository<FoodDonation, UUID>,
+        JpaSpecificationExecutor<FoodDonation>,
+        FoodDonationRepositoryCustom {
 
     /**
      * Retrieve all food donations created by a specific provider organisation.

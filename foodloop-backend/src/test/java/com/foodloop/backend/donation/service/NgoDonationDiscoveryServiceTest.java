@@ -8,12 +8,14 @@ import com.foodloop.backend.donation.entity.FoodCategory;
 import com.foodloop.backend.donation.entity.FoodDonation;
 import com.foodloop.backend.donation.entity.QuantityUnit;
 import com.foodloop.backend.donation.exception.FoodDonationNotFoundException;
+import com.foodloop.backend.donation.repository.DiscoverableFoodDonationResult;
 import com.foodloop.backend.donation.repository.FoodDonationRepository;
 import com.foodloop.backend.organization.entity.Organisation;
 import com.foodloop.backend.organization.entity.OrganisationType;
 import com.foodloop.backend.organization.entity.OrganisationVerificationStatus;
 import com.foodloop.backend.organization.repository.OrganisationRepository;
 import com.foodloop.backend.organization.service.OrganisationVerificationService;
+import com.foodloop.backend.request.repository.DonationRequestRepository;
 import com.foodloop.backend.user.entity.UserRole;
 import com.foodloop.backend.user.entity.UserStatus;
 import org.junit.jupiter.api.AfterEach;
@@ -28,7 +30,6 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
-import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.security.authentication.DisabledException;
@@ -68,6 +69,9 @@ class NgoDonationDiscoveryServiceTest {
     @Mock
     private OrganisationRepository organisationRepository;
 
+    @Mock
+    private DonationRequestRepository donationRequestRepository;
+
     private OrganisationVerificationService organisationVerificationService;
     private NgoDonationDiscoveryService discoveryService;
 
@@ -82,6 +86,7 @@ class NgoDonationDiscoveryServiceTest {
                 foodDonationRepository,
                 organisationRepository,
                 organisationVerificationService,
+                donationRequestRepository,
                 FIXED_CLOCK
         );
 
@@ -179,8 +184,17 @@ class NgoDonationDiscoveryServiceTest {
 
         UUID donationId = UUID.randomUUID();
         FoodDonation donation = createAvailableDonation(donationId, verifiedProviderOrg);
-        Page<FoodDonation> pageResult = new PageImpl<>(List.of(donation));
-        when(foodDonationRepository.findAll(any(Specification.class), any(Pageable.class))).thenReturn(pageResult);
+        Page<DiscoverableFoodDonationResult> pageResult = new PageImpl<>(
+                List.of(new DiscoverableFoodDonationResult(donation, new BigDecimal("2.50")))
+        );
+        when(foodDonationRepository.findDiscoverableDonations(
+                eq(FIXED_NOW),
+                eq(FoodCategory.BAKERY),
+                eq("%sourdough%"),
+                eq(new BigDecimal("5.00")),
+                eq(FIXED_NOW.plusHours(8)),
+                any(Pageable.class)
+        )).thenReturn(pageResult);
 
         PagedResponse<FoodDonationResponse> response = discoveryService.browseAvailableDonations(
                 FoodCategory.BAKERY,
@@ -196,13 +210,22 @@ class NgoDonationDiscoveryServiceTest {
         assertNotNull(response);
         assertEquals(1, response.getContent().size());
         assertEquals(donationId, response.getContent().get(0).getId());
+        assertEquals(new BigDecimal("12.50"), response.getContent().get(0).getQuantity());
+        assertEquals(new BigDecimal("10.00"), response.getContent().get(0).getRemainingQuantity());
         assertEquals("City Bakery", response.getContent().get(0).getProviderOrganisationName());
         assertEquals(1L, response.getTotalElements());
         assertTrue(response.isFirst());
         assertTrue(response.isLast());
 
         ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
-        verify(foodDonationRepository).findAll(any(Specification.class), pageableCaptor.capture());
+        verify(foodDonationRepository).findDiscoverableDonations(
+                eq(FIXED_NOW),
+                eq(FoodCategory.BAKERY),
+                eq("%sourdough%"),
+                eq(new BigDecimal("5.00")),
+                eq(FIXED_NOW.plusHours(8)),
+                pageableCaptor.capture()
+        );
         Pageable captured = pageableCaptor.getValue();
         assertEquals(0, captured.getPageNumber());
         assertEquals(10, captured.getPageSize());
@@ -214,15 +237,18 @@ class NgoDonationDiscoveryServiceTest {
     void shouldSupportWhitelistedSortFields() {
         authenticateAs(ngoOrgId, UserRole.ORGANIZATION_ADMIN, UserStatus.ACTIVE, OrganisationVerificationStatus.VERIFIED);
         when(organisationRepository.findById(ngoOrgId)).thenReturn(Optional.of(verifiedNgoOrg));
-        when(foodDonationRepository.findAll(any(Specification.class), any(Pageable.class)))
-                .thenReturn(Page.empty());
+        when(foodDonationRepository.findDiscoverableDonations(
+                eq(FIXED_NOW), isNull(), isNull(), isNull(), isNull(), any(Pageable.class)
+        )).thenReturn(Page.empty());
 
         for (String sortField : List.of("createdAt", "availableUntil", "quantity")) {
             discoveryService.browseAvailableDonations(null, "   ", null, null, 0, 20, sortField, "asc");
         }
 
         ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
-        verify(foodDonationRepository, times(3)).findAll(any(Specification.class), pageableCaptor.capture());
+        verify(foodDonationRepository, times(3)).findDiscoverableDonations(
+                eq(FIXED_NOW), isNull(), isNull(), isNull(), isNull(), pageableCaptor.capture()
+        );
         List<Pageable> captured = pageableCaptor.getAllValues();
         assertNotNull(captured.get(0).getSort().getOrderFor("createdAt"));
         assertNotNull(captured.get(1).getSort().getOrderFor("availableUntil"));
@@ -281,7 +307,7 @@ class NgoDonationDiscoveryServiceTest {
                     () -> discoveryService.getDiscoverableDonationById(UUID.randomUUID()));
         }
 
-        verify(foodDonationRepository, never()).findAll(any(Specification.class), any(Pageable.class));
+        verify(foodDonationRepository, never()).findDiscoverableDonations(any(), any(), any(), any(), any(), any());
         verify(foodDonationRepository, never()).findDiscoverableById(any(), any());
     }
 
@@ -306,11 +332,11 @@ class NgoDonationDiscoveryServiceTest {
         assertThrows(IllegalArgumentException.class,
                 () -> discoveryService.browseAvailableDonations(null, "a".repeat(201), null, null, 0, 10, "availableUntil", "ASC"));
 
-        verify(foodDonationRepository, never()).findAll(any(Specification.class), any(Pageable.class));
+        verify(foodDonationRepository, never()).findDiscoverableDonations(any(), any(), any(), any(), any(), any());
     }
 
     @Test
-    @DisplayName("Should return discoverable donation details using deterministic Clock")
+    @DisplayName("Should return discoverable donation details with calculated remainingQuantity and reject exhausted ones")
     void shouldGetDiscoverableDonationById() {
         authenticateAs(ngoOrgId, UserRole.ORGANIZATION_ADMIN, UserStatus.ACTIVE, OrganisationVerificationStatus.VERIFIED);
         when(organisationRepository.findById(ngoOrgId)).thenReturn(Optional.of(verifiedNgoOrg));
@@ -318,14 +344,21 @@ class NgoDonationDiscoveryServiceTest {
         UUID donationId = UUID.randomUUID();
         FoodDonation donation = createAvailableDonation(donationId, verifiedProviderOrg);
         when(foodDonationRepository.findDiscoverableById(donationId, FIXED_NOW)).thenReturn(Optional.of(donation));
+        when(donationRequestRepository.sumApprovedQuantityByDonationId(donationId)).thenReturn(new BigDecimal("4.50"));
 
         FoodDonationResponse response = discoveryService.getDiscoverableDonationById(donationId);
 
         assertNotNull(response);
         assertEquals(donationId, response.getId());
         assertEquals("Fresh Sourdough Loaves", response.getTitle());
+        assertEquals(new BigDecimal("12.50"), response.getQuantity());
+        assertEquals(new BigDecimal("8.00"), response.getRemainingQuantity());
         assertEquals(DonationStatus.AVAILABLE, response.getStatus());
         verify(foodDonationRepository).findDiscoverableById(donationId, FIXED_NOW);
+
+        when(donationRequestRepository.sumApprovedQuantityByDonationId(donationId)).thenReturn(new BigDecimal("12.50"));
+        assertThrows(FoodDonationNotFoundException.class,
+                () -> discoveryService.getDiscoverableDonationById(donationId));
     }
 
     @Test
@@ -347,8 +380,9 @@ class NgoDonationDiscoveryServiceTest {
     void shouldEscapeLikeWildcardsInKeyword() {
         authenticateAs(ngoOrgId, UserRole.ORGANIZATION_ADMIN, UserStatus.ACTIVE, OrganisationVerificationStatus.VERIFIED);
         when(organisationRepository.findById(ngoOrgId)).thenReturn(Optional.of(verifiedNgoOrg));
-        when(foodDonationRepository.findAll(any(Specification.class), any(Pageable.class)))
-                .thenReturn(Page.empty());
+        when(foodDonationRepository.findDiscoverableDonations(
+                eq(FIXED_NOW), isNull(), eq("%100\\%\\_fresh\\\\loaf%"), isNull(), isNull(), any(Pageable.class)
+        )).thenReturn(Page.empty());
 
         PagedResponse<FoodDonationResponse> response = discoveryService.browseAvailableDonations(
                 null, "  100%_Fresh\\Loaf  ", null, null, 0, 10, "availableUntil", "ASC"
@@ -356,6 +390,8 @@ class NgoDonationDiscoveryServiceTest {
 
         assertNotNull(response);
         assertTrue(response.isEmpty());
-        verify(foodDonationRepository).findAll(any(Specification.class), any(Pageable.class));
+        verify(foodDonationRepository).findDiscoverableDonations(
+                eq(FIXED_NOW), isNull(), eq("%100\\%\\_fresh\\\\loaf%"), isNull(), isNull(), any(Pageable.class)
+        );
     }
 }

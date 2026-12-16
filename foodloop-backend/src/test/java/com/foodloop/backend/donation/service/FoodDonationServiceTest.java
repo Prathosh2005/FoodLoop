@@ -11,11 +11,18 @@ import com.foodloop.backend.donation.entity.QuantityUnit;
 import com.foodloop.backend.donation.exception.FoodDonationNotFoundException;
 import com.foodloop.backend.donation.exception.InvalidDonationOperationException;
 import com.foodloop.backend.donation.repository.FoodDonationRepository;
+import com.foodloop.backend.notification.service.NotificationService;
 import com.foodloop.backend.organization.entity.Organisation;
 import com.foodloop.backend.organization.entity.OrganisationType;
 import com.foodloop.backend.organization.entity.OrganisationVerificationStatus;
 import com.foodloop.backend.organization.repository.OrganisationRepository;
 import com.foodloop.backend.organization.service.OrganisationVerificationService;
+import com.foodloop.backend.pickup.entity.PickupStatus;
+import com.foodloop.backend.pickup.exception.PickupConflictException;
+import com.foodloop.backend.pickup.repository.PickupRepository;
+import com.foodloop.backend.request.entity.DonationRequest;
+import com.foodloop.backend.request.entity.DonationRequestStatus;
+import com.foodloop.backend.request.repository.DonationRequestRepository;
 import com.foodloop.backend.user.entity.UserRole;
 import com.foodloop.backend.user.entity.UserStatus;
 import org.junit.jupiter.api.AfterEach;
@@ -58,6 +65,15 @@ class FoodDonationServiceTest {
     @Mock
     private OrganisationRepository organisationRepository;
 
+    @Mock
+    private PickupRepository pickupRepository;
+
+    @Mock
+    private DonationRequestRepository donationRequestRepository;
+
+    @Mock
+    private NotificationService notificationService;
+
     private static final Clock FIXED_CLOCK = Clock.fixed(
             Instant.parse("2026-12-03T12:00:00Z"),
             ZoneOffset.UTC
@@ -77,6 +93,9 @@ class FoodDonationServiceTest {
                 foodDonationRepository,
                 organisationRepository,
                 organisationVerificationService,
+                pickupRepository,
+                donationRequestRepository,
+                notificationService,
                 FIXED_CLOCK
         );
 
@@ -311,6 +330,7 @@ class FoodDonationServiceTest {
         authenticateAs(providerOrgId, UserRole.ORGANIZATION_ADMIN, OrganisationVerificationStatus.VERIFIED);
         when(organisationRepository.findById(providerOrgId)).thenReturn(Optional.of(verifiedProviderOrg));
         when(foodDonationRepository.findById(donationId)).thenReturn(Optional.of(otherDonation));
+        when(foodDonationRepository.findByIdForUpdate(donationId)).thenReturn(Optional.of(otherDonation));
 
         assertThrows(AccessDeniedException.class, () -> foodDonationService.getDonationById(donationId));
         assertThrows(AccessDeniedException.class, () -> foodDonationService.updateDonation(donationId, validUpdateRequest()));
@@ -517,12 +537,16 @@ class FoodDonationServiceTest {
 
         authenticateAs(providerOrgId, UserRole.ORGANIZATION_ADMIN, OrganisationVerificationStatus.VERIFIED);
         when(organisationRepository.findById(providerOrgId)).thenReturn(Optional.of(verifiedProviderOrg));
-        when(foodDonationRepository.findById(donationId)).thenReturn(Optional.of(availableDonation));
+        when(foodDonationRepository.findByIdForUpdate(donationId)).thenReturn(Optional.of(availableDonation));
+        when(pickupRepository.existsByDonationRequestFoodDonationIdAndStatusIn(
+                donationId, PickupStatus.getBlockingStatuses()
+        )).thenReturn(false);
         when(foodDonationRepository.save(any(FoodDonation.class))).thenAnswer(inv -> inv.getArgument(0));
 
         FoodDonationResponse response = foodDonationService.cancelDonation(donationId);
 
         assertEquals(DonationStatus.CANCELLED, response.getStatus());
+        verify(foodDonationRepository).findByIdForUpdate(donationId);
         verify(foodDonationRepository).save(availableDonation);
     }
 
@@ -540,7 +564,10 @@ class FoodDonationServiceTest {
 
         authenticateAs(providerOrgId, UserRole.ORGANIZATION_ADMIN, OrganisationVerificationStatus.VERIFIED);
         when(organisationRepository.findById(providerOrgId)).thenReturn(Optional.of(verifiedProviderOrg));
-        when(foodDonationRepository.findById(donationId)).thenReturn(Optional.of(completedDonation));
+        when(foodDonationRepository.findByIdForUpdate(donationId)).thenReturn(Optional.of(completedDonation));
+        when(pickupRepository.existsByDonationRequestFoodDonationIdAndStatusIn(
+                donationId, PickupStatus.getBlockingStatuses()
+        )).thenReturn(false);
 
         assertThrows(
                 InvalidDonationOperationException.class,
@@ -563,7 +590,10 @@ class FoodDonationServiceTest {
 
         authenticateAs(providerOrgId, UserRole.ORGANIZATION_ADMIN, OrganisationVerificationStatus.VERIFIED);
         when(organisationRepository.findById(providerOrgId)).thenReturn(Optional.of(verifiedProviderOrg));
-        when(foodDonationRepository.findById(donationId)).thenReturn(Optional.of(expiredAvailable));
+        when(foodDonationRepository.findByIdForUpdate(donationId)).thenReturn(Optional.of(expiredAvailable));
+        when(pickupRepository.existsByDonationRequestFoodDonationIdAndStatusIn(
+                donationId, PickupStatus.getBlockingStatuses()
+        )).thenReturn(false);
 
         InvalidDonationOperationException ex = assertThrows(
                 InvalidDonationOperationException.class,
@@ -587,7 +617,10 @@ class FoodDonationServiceTest {
 
         authenticateAs(providerOrgId, UserRole.ORGANIZATION_ADMIN, OrganisationVerificationStatus.VERIFIED);
         when(organisationRepository.findById(providerOrgId)).thenReturn(Optional.of(verifiedProviderOrg));
-        when(foodDonationRepository.findById(donationId)).thenReturn(Optional.of(expiredReserved));
+        when(foodDonationRepository.findByIdForUpdate(donationId)).thenReturn(Optional.of(expiredReserved));
+        when(pickupRepository.existsByDonationRequestFoodDonationIdAndStatusIn(
+                donationId, PickupStatus.getBlockingStatuses()
+        )).thenReturn(false);
 
         InvalidDonationOperationException ex = assertThrows(
                 InvalidDonationOperationException.class,
@@ -617,11 +650,44 @@ class FoodDonationServiceTest {
                     true,
                     FIXED_NOW.plusHours(2)
             );
-            when(foodDonationRepository.findById(donationId)).thenReturn(Optional.of(donation));
+            when(foodDonationRepository.findByIdForUpdate(donationId)).thenReturn(Optional.of(donation));
+            when(pickupRepository.existsByDonationRequestFoodDonationIdAndStatusIn(
+                    donationId, PickupStatus.getBlockingStatuses()
+            )).thenReturn(false);
 
             FoodDonationResponse response = foodDonationService.cancelDonation(donationId);
             assertEquals(DonationStatus.CANCELLED, response.getStatus());
         }
+    }
+
+    @Test
+    @DisplayName("Should reject cancelling donation with PickupConflictException when blocking pickup exists")
+    void shouldRejectCancellingDonationWithBlockingPickup() {
+        UUID donationId = UUID.randomUUID();
+        FoodDonation reservedDonation = createDonationEntity(
+                donationId,
+                verifiedProviderOrg,
+                DonationStatus.FULLY_RESERVED,
+                true,
+                FIXED_NOW.plusHours(4)
+        );
+
+        authenticateAs(providerOrgId, UserRole.ORGANIZATION_ADMIN, OrganisationVerificationStatus.VERIFIED);
+        when(organisationRepository.findById(providerOrgId)).thenReturn(Optional.of(verifiedProviderOrg));
+        when(foodDonationRepository.findByIdForUpdate(donationId)).thenReturn(Optional.of(reservedDonation));
+        when(pickupRepository.existsByDonationRequestFoodDonationIdAndStatusIn(
+                donationId, PickupStatus.getBlockingStatuses()
+        )).thenReturn(true);
+
+        assertThrows(
+                PickupConflictException.class,
+                () -> foodDonationService.cancelDonation(donationId)
+        );
+        verify(foodDonationRepository).findByIdForUpdate(donationId);
+        verify(pickupRepository).existsByDonationRequestFoodDonationIdAndStatusIn(
+                donationId, PickupStatus.getBlockingStatuses()
+        );
+        verify(foodDonationRepository, never()).save(any());
     }
 
     @Test
@@ -743,5 +809,81 @@ class FoodDonationServiceTest {
                 "Dry", "None", true, "123 St"
         );
         assertThrows(InvalidDonationOperationException.class, () -> foodDonationService.updateDonation(draftId, pastUpdate));
+    }
+
+    @Test
+    @DisplayName("Should compute remainingQuantity for provider getDonationById and batch getMyDonations without N+1")
+    void shouldComputeRemainingQuantityForProviderViews() {
+        UUID donationAId = UUID.randomUUID();
+        UUID donationBId = UUID.randomUUID();
+        FoodDonation donationA = createDonationEntity(
+                donationAId, verifiedProviderOrg, DonationStatus.AVAILABLE, true, FIXED_NOW.plusHours(4)
+        );
+        FoodDonation donationB = createDonationEntity(
+                donationBId, verifiedProviderOrg, DonationStatus.FULLY_RESERVED, true, FIXED_NOW.plusHours(4)
+        );
+
+        authenticateAs(providerOrgId, UserRole.ORGANIZATION_ADMIN, OrganisationVerificationStatus.VERIFIED);
+        when(organisationRepository.findById(providerOrgId)).thenReturn(Optional.of(verifiedProviderOrg));
+        when(foodDonationRepository.findById(donationAId)).thenReturn(Optional.of(donationA));
+        when(donationRequestRepository.sumApprovedQuantityByDonationId(donationAId)).thenReturn(new BigDecimal("4.00"));
+
+        FoodDonationResponse single = foodDonationService.getDonationById(donationAId);
+        assertEquals(new BigDecimal("15.50"), single.getQuantity());
+        assertEquals(new BigDecimal("11.50"), single.getRemainingQuantity());
+
+        when(foodDonationRepository.findByProviderOrganisationId(providerOrgId)).thenReturn(List.of(donationA, donationB));
+        DonationRequestRepository.DonationApprovedQuantityProjection projA =
+                mock(DonationRequestRepository.DonationApprovedQuantityProjection.class);
+        when(projA.getFoodDonationId()).thenReturn(donationAId);
+        when(projA.getApprovedQuantity()).thenReturn(new BigDecimal("4.00"));
+        DonationRequestRepository.DonationApprovedQuantityProjection projB =
+                mock(DonationRequestRepository.DonationApprovedQuantityProjection.class);
+        when(projB.getFoodDonationId()).thenReturn(donationBId);
+        when(projB.getApprovedQuantity()).thenReturn(new BigDecimal("15.50"));
+        when(donationRequestRepository.sumApprovedQuantitiesByDonationIds(List.of(donationAId, donationBId)))
+                .thenReturn(List.of(projA, projB));
+
+        List<FoodDonationResponse> list = foodDonationService.getMyDonations();
+        assertEquals(2, list.size());
+        assertEquals(new BigDecimal("11.50"), list.get(0).getRemainingQuantity());
+        assertEquals(new BigDecimal("0.00"), list.get(1).getRemainingQuantity());
+        verify(donationRequestRepository).sumApprovedQuantitiesByDonationIds(List.of(donationAId, donationBId));
+    }
+
+    @Test
+    @DisplayName("Should lock and cancel PENDING and APPROVED requests and notify deduplicated NGOs on donation cancellation")
+    void shouldCancelOpenRequestsAndNotifyNgosOnDonationCancellation() {
+        UUID donationId = UUID.randomUUID();
+        FoodDonation donation = createDonationEntity(
+                donationId, verifiedProviderOrg, DonationStatus.AVAILABLE, true, FIXED_NOW.plusHours(4)
+        );
+        Organisation ngoA = createOrganisation(UUID.randomUUID(), "NGO A", OrganisationType.NGO, OrganisationVerificationStatus.VERIFIED);
+        Organisation ngoB = createOrganisation(UUID.randomUUID(), "NGO B", OrganisationType.NGO, OrganisationVerificationStatus.VERIFIED);
+
+        DonationRequest pendingReq = new DonationRequest(
+                donation, ngoA, new BigDecimal("3.00"), QuantityUnit.KG, DonationRequestStatus.PENDING, null, null
+        );
+        DonationRequest approvedReq = new DonationRequest(
+                donation, ngoB, new BigDecimal("5.00"), QuantityUnit.KG, DonationRequestStatus.APPROVED, null, null
+        );
+
+        authenticateAs(providerOrgId, UserRole.ORGANIZATION_ADMIN, OrganisationVerificationStatus.VERIFIED);
+        when(organisationRepository.findById(providerOrgId)).thenReturn(Optional.of(verifiedProviderOrg));
+        when(foodDonationRepository.findByIdForUpdate(donationId)).thenReturn(Optional.of(donation));
+        when(pickupRepository.existsByDonationRequestFoodDonationIdAndStatusIn(donationId, PickupStatus.getBlockingStatuses()))
+                .thenReturn(false);
+        when(donationRequestRepository.findByFoodDonationIdAndStatusInForUpdate(eq(donationId), anyCollection()))
+                .thenReturn(List.of(pendingReq, approvedReq));
+        when(foodDonationRepository.save(donation)).thenReturn(donation);
+
+        FoodDonationResponse res = foodDonationService.cancelDonation(donationId);
+
+        assertEquals(DonationStatus.CANCELLED, res.getStatus());
+        assertEquals(DonationRequestStatus.CANCELLED, pendingReq.getStatus());
+        assertEquals(DonationRequestStatus.CANCELLED, approvedReq.getStatus());
+        verify(donationRequestRepository).saveAllAndFlush(List.of(pendingReq, approvedReq));
+        verify(notificationService).notifyDonationCancelled(eq(donation), argThat(ids ->
+                ids.size() == 2 && ids.contains(ngoA.getId()) && ids.contains(ngoB.getId())));
     }
 }

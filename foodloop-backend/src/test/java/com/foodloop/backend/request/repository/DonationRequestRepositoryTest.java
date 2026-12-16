@@ -1,13 +1,16 @@
 package com.foodloop.backend.request.repository;
 
 import com.foodloop.backend.request.entity.DonationRequestStatus;
+import jakarta.persistence.LockModeType;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 
 import java.lang.reflect.Method;
+import java.util.Collection;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -53,5 +56,58 @@ class DonationRequestRepositoryTest {
                 .getAnnotation(Query.class);
         assertNotNull(providerDetailQuery);
         assertTrue(providerDetailQuery.value().contains("JOIN FETCH r.foodDonation"));
+    }
+
+    @Test
+    @DisplayName("Should configure @Lock(PESSIMISTIC_WRITE) on findByIdForUpdate")
+    void shouldConfigurePessimisticWriteLockOnFindByIdForUpdate() throws NoSuchMethodException {
+        Method method = DonationRequestRepository.class.getMethod("findByIdForUpdate", UUID.class);
+        Lock lockAnnotation = method.getAnnotation(Lock.class);
+        Query queryAnnotation = method.getAnnotation(Query.class);
+
+        assertNotNull(lockAnnotation);
+        assertEquals(LockModeType.PESSIMISTIC_WRITE, lockAnnotation.value());
+        assertNull(method.getAnnotation(EntityGraph.class));
+        assertNotNull(queryAnnotation);
+        assertTrue(queryAnnotation.value().contains("r.id = :requestId"));
+        assertFalse(queryAnnotation.value().contains("JOIN FETCH"));
+    }
+
+    @Test
+    @DisplayName("Should configure scalar preflight query findFoodDonationIdById without entity hydration or joins")
+    void shouldConfigureScalarPreflightQueryForFoodDonationId() throws NoSuchMethodException {
+        Method method = DonationRequestRepository.class.getMethod("findFoodDonationIdById", UUID.class);
+        Query query = method.getAnnotation(Query.class);
+
+        assertNotNull(query);
+        assertNull(method.getAnnotation(EntityGraph.class));
+        assertNull(method.getAnnotation(Lock.class));
+        assertEquals(java.util.Optional.class, method.getReturnType());
+        assertEquals("java.util.Optional<java.util.UUID>", method.getGenericReturnType().getTypeName());
+
+        String jpql = query.value();
+        assertTrue(jpql.contains("SELECT r.foodDonation.id"));
+        assertFalse(jpql.contains("JOIN FETCH"));
+    }
+
+    @Test
+    @DisplayName("Should configure batch approved-quantity projection and deterministic row-lock query")
+    void shouldConfigureBatchSumAndDonationRequestLockQuery() throws NoSuchMethodException {
+        Method batchMethod = DonationRequestRepository.class.getMethod("sumApprovedQuantitiesByDonationIds", Collection.class);
+        Query batchQuery = batchMethod.getAnnotation(Query.class);
+        assertNotNull(batchQuery);
+        assertTrue(batchQuery.value().contains("GROUP BY r.foodDonation.id"));
+        assertTrue(batchQuery.value().contains("DonationRequestStatus.APPROVED"));
+
+        Method lockMethod = DonationRequestRepository.class.getMethod(
+                "findByFoodDonationIdAndStatusInForUpdate", UUID.class, Collection.class
+        );
+        Lock lockAnnotation = lockMethod.getAnnotation(Lock.class);
+        Query lockQuery = lockMethod.getAnnotation(Query.class);
+        assertNotNull(lockAnnotation);
+        assertEquals(LockModeType.PESSIMISTIC_WRITE, lockAnnotation.value());
+        assertNotNull(lockQuery);
+        assertTrue(lockQuery.value().contains("ORDER BY r.id ASC"));
+        assertFalse(lockQuery.value().contains("JOIN FETCH"));
     }
 }

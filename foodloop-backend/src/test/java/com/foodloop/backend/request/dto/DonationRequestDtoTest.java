@@ -12,6 +12,8 @@ import com.foodloop.backend.request.entity.DonationRequestStatus;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import jakarta.validation.ValidatorFactory;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -108,14 +110,59 @@ class DonationRequestDtoTest {
         assertEquals("Helping Hands", response.getNgoOrganisationName());
         assertEquals(new BigDecimal("12.00"), response.getRequestedQuantity());
         assertEquals(DonationRequestStatus.PENDING, response.getStatus());
+        assertEquals("Picking up at 5 PM", response.getMessage());
+        assertNull(response.getProviderResponse());
 
         DonationRequestSummaryResponse summary = DonationRequestSummaryResponse.fromEntity(entity);
         assertNotNull(summary);
         assertEquals(entity.getId(), summary.getId());
         assertEquals("Helping Hands", summary.getNgoOrganisationName());
+        assertEquals("Picking up at 5 PM", summary.getMessage());
+        assertNull(summary.getProviderResponse());
+
+        DonationRequest rejectedEntity = new DonationRequest(
+                donation, ngo, new BigDecimal("8.00"), QuantityUnit.KG,
+                DonationRequestStatus.REJECTED, "Need meals for shelter", "Kitchen closed at 4 PM"
+        );
+        rejectedEntity.setId(UUID.randomUUID());
+
+        DonationRequestSummaryResponse rejectedSummary = DonationRequestSummaryResponse.fromEntity(rejectedEntity);
+        assertNotNull(rejectedSummary);
+        assertEquals("Need meals for shelter", rejectedSummary.getMessage());
+        assertEquals("Kitchen closed at 4 PM", rejectedSummary.getProviderResponse());
+
+        ObjectMapper objectMapper = new ObjectMapper();
+        JsonNode pendingJson = objectMapper.readTree(objectMapper.writeValueAsString(summary));
+        assertEquals("Picking up at 5 PM", pendingJson.path("message").asText());
+        assertFalse(pendingJson.has("providerResponse"), "Null providerResponse must be omitted from JSON");
+
+        DonationRequest noMessageEntity = new DonationRequest(
+                donation, ngo, new BigDecimal("5.00"), QuantityUnit.KG,
+                DonationRequestStatus.PENDING, null, null
+        );
+        noMessageEntity.setId(UUID.randomUUID());
+        JsonNode minimalJson = objectMapper.readTree(
+                objectMapper.writeValueAsString(DonationRequestSummaryResponse.fromEntity(noMessageEntity))
+        );
+        assertFalse(minimalJson.has("message"), "Null message must be omitted from JSON");
+        assertFalse(minimalJson.has("providerResponse"), "Null providerResponse must be omitted from JSON");
+
+        JsonNode rejectedJson = objectMapper.readTree(objectMapper.writeValueAsString(rejectedSummary));
+        assertEquals("Need meals for shelter", rejectedJson.path("message").asText());
+        assertEquals("Kitchen closed at 4 PM", rejectedJson.path("providerResponse").asText());
 
         assertNull(DonationRequestResponse.fromEntity(null));
         assertNull(DonationRequestSummaryResponse.fromEntity(null));
+
+        for (Field field : DonationRequestSummaryResponse.class.getDeclaredFields()) {
+            String name = field.getName().toLowerCase();
+            assertFalse(name.contains("password"));
+            assertFalse(name.contains("email"));
+            assertFalse(name.contains("phone"));
+            assertFalse(name.contains("registrationnumber"));
+            assertNotEquals(FoodDonation.class, field.getType());
+            assertNotEquals(Organisation.class, field.getType());
+        }
 
         for (Field field : DonationRequestResponse.class.getDeclaredFields()) {
             String name = field.getName().toLowerCase();

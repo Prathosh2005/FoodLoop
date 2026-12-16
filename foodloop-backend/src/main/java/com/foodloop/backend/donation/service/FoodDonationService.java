@@ -11,10 +11,17 @@ import com.foodloop.backend.donation.entity.FoodDonation;
 import com.foodloop.backend.donation.exception.FoodDonationNotFoundException;
 import com.foodloop.backend.donation.exception.InvalidDonationOperationException;
 import com.foodloop.backend.donation.repository.FoodDonationRepository;
+import com.foodloop.backend.notification.service.NotificationService;
 import com.foodloop.backend.organization.entity.Organisation;
 import com.foodloop.backend.organization.entity.OrganisationType;
 import com.foodloop.backend.organization.repository.OrganisationRepository;
 import com.foodloop.backend.organization.service.OrganisationVerificationService;
+import com.foodloop.backend.pickup.entity.PickupStatus;
+import com.foodloop.backend.pickup.exception.PickupConflictException;
+import com.foodloop.backend.pickup.repository.PickupRepository;
+import com.foodloop.backend.request.entity.DonationRequest;
+import com.foodloop.backend.request.entity.DonationRequestStatus;
+import com.foodloop.backend.request.repository.DonationRequestRepository;
 import com.foodloop.backend.user.entity.UserRole;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.AccessDeniedException;
@@ -26,10 +33,16 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -45,18 +58,50 @@ public class FoodDonationService {
      * catering or scheduled events) while rejecting unreasonably distant future timestamps.
      */
     public static final Duration MAX_ADVANCE_PREPARATION = Duration.ofDays(7);
+    private static final Set<DonationRequestStatus> CANCELLABLE_REQUEST_STATUSES =
+            EnumSet.of(DonationRequestStatus.PENDING, DonationRequestStatus.APPROVED);
 
     private final FoodDonationRepository foodDonationRepository;
     private final OrganisationRepository organisationRepository;
     private final OrganisationVerificationService organisationVerificationService;
+    private final PickupRepository pickupRepository;
+    private final DonationRequestRepository donationRequestRepository;
+    private final NotificationService notificationService;
     private final Clock clock;
 
     public FoodDonationService(
             FoodDonationRepository foodDonationRepository,
             OrganisationRepository organisationRepository,
-            OrganisationVerificationService organisationVerificationService
+            OrganisationVerificationService organisationVerificationService,
+            PickupRepository pickupRepository
     ) {
-        this(foodDonationRepository, organisationRepository, organisationVerificationService, Clock.systemDefaultZone());
+        this(
+                foodDonationRepository,
+                organisationRepository,
+                organisationVerificationService,
+                pickupRepository,
+                null,
+                null,
+                Clock.systemDefaultZone()
+        );
+    }
+
+    public FoodDonationService(
+            FoodDonationRepository foodDonationRepository,
+            OrganisationRepository organisationRepository,
+            OrganisationVerificationService organisationVerificationService,
+            PickupRepository pickupRepository,
+            Clock clock
+    ) {
+        this(
+                foodDonationRepository,
+                organisationRepository,
+                organisationVerificationService,
+                pickupRepository,
+                null,
+                null,
+                clock
+        );
     }
 
     @Autowired
@@ -64,11 +109,17 @@ public class FoodDonationService {
             FoodDonationRepository foodDonationRepository,
             OrganisationRepository organisationRepository,
             OrganisationVerificationService organisationVerificationService,
+            PickupRepository pickupRepository,
+            DonationRequestRepository donationRequestRepository,
+            NotificationService notificationService,
             Clock clock
     ) {
         this.foodDonationRepository = foodDonationRepository;
         this.organisationRepository = organisationRepository;
         this.organisationVerificationService = organisationVerificationService;
+        this.pickupRepository = pickupRepository;
+        this.donationRequestRepository = donationRequestRepository;
+        this.notificationService = notificationService;
         this.clock = clock != null ? clock : Clock.systemDefaultZone();
     }
 
@@ -104,7 +155,7 @@ public class FoodDonationService {
         );
 
         FoodDonation saved = foodDonationRepository.save(donation);
-        return FoodDonationResponse.fromEntity(saved);
+        return FoodDonationResponse.fromEntity(saved, BigDecimal.ZERO);
     }
 
     /**
@@ -117,7 +168,7 @@ public class FoodDonationService {
     public FoodDonationResponse getDonationById(UUID donationId) {
         Organisation organisation = resolveAuthenticatedProviderOrganisation();
         FoodDonation donation = getOwnedDonation(donationId, organisation);
-        return FoodDonationResponse.fromEntity(donation);
+        return FoodDonationResponse.fromEntity(donation, resolveApprovedQuantity(donation.getId()));
     }
 
     /**
@@ -128,9 +179,13 @@ public class FoodDonationService {
     @Transactional(readOnly = true)
     public List<FoodDonationResponse> getMyDonations() {
         Organisation organisation = resolveAuthenticatedProviderOrganisation();
-        return foodDonationRepository.findByProviderOrganisationId(organisation.getId())
-                .stream()
-                .map(FoodDonationResponse::fromEntity)
+        List<FoodDonation> donations = foodDonationRepository.findByProviderOrganisationId(organisation.getId());
+        Map<UUID, BigDecimal> approvedByDonationId = resolveApprovedQuantitiesByDonationId(donations);
+        return donations.stream()
+                .map(donation -> FoodDonationResponse.fromEntity(
+                        donation,
+                        approvedByDonationId.getOrDefault(donation.getId(), BigDecimal.ZERO)
+                ))
                 .toList();
     }
 
@@ -160,7 +215,7 @@ public class FoodDonationService {
         applyEditableFields(donation, request);
 
         FoodDonation saved = foodDonationRepository.save(donation);
-        return FoodDonationResponse.fromEntity(saved);
+        return FoodDonationResponse.fromEntity(saved, resolveApprovedQuantity(saved.getId()));
     }
 
     /**
@@ -201,12 +256,14 @@ public class FoodDonationService {
         }
 
         FoodDonation saved = foodDonationRepository.save(donation);
-        return FoodDonationResponse.fromEntity(saved);
+        return FoodDonationResponse.fromEntity(saved, resolveApprovedQuantity(saved.getId()));
     }
 
     /**
      * Cancels a food donation belonging to the authenticated PROVIDER organisation if permitted
-     * by the donation's status transition rules and collection deadline.
+     * by the donation's status transition rules and collection deadline. When permitted, locks and
+     * cancels all open PENDING and APPROVED requests for that donation and notifies affected NGOs
+     * within the same transaction using canonical lock order (FoodDonation -> DonationRequest).
      *
      * @param donationId ID of the donation to cancel
      * @return cancelled donation response DTO
@@ -214,7 +271,16 @@ public class FoodDonationService {
     @Transactional
     public FoodDonationResponse cancelDonation(UUID donationId) {
         Organisation organisation = resolveAuthenticatedProviderOrganisation();
-        FoodDonation donation = getOwnedDonation(donationId, organisation);
+        FoodDonation donation = getOwnedDonationForUpdate(donationId, organisation);
+
+        if (pickupRepository.existsByDonationRequestFoodDonationIdAndStatusIn(
+                donation.getId(),
+                PickupStatus.getBlockingStatuses()
+        )) {
+            throw new PickupConflictException(
+                    "Cannot cancel donation while an active or completed pickup exists"
+            );
+        }
 
         LocalDateTime now = LocalDateTime.now(clock);
         if ((donation.getStatus() == DonationStatus.AVAILABLE || donation.getStatus() == DonationStatus.FULLY_RESERVED)
@@ -230,8 +296,64 @@ public class FoodDonationService {
             throw new InvalidDonationOperationException(ex.getMessage(), ex);
         }
 
+        Set<UUID> affectedNgoOrgIds = new LinkedHashSet<>();
+        if (donationRequestRepository != null) {
+            List<DonationRequest> openRequests = donationRequestRepository.findByFoodDonationIdAndStatusInForUpdate(
+                    donation.getId(),
+                    CANCELLABLE_REQUEST_STATUSES
+            );
+            if (openRequests != null && !openRequests.isEmpty()) {
+                for (DonationRequest openRequest : openRequests) {
+                    openRequest.cancelDueToDonationCancellation();
+                    if (openRequest.getNgoOrganisation() != null && openRequest.getNgoOrganisation().getId() != null) {
+                        affectedNgoOrgIds.add(openRequest.getNgoOrganisation().getId());
+                    }
+                }
+                donationRequestRepository.saveAllAndFlush(openRequests);
+            }
+        }
+
         FoodDonation saved = foodDonationRepository.save(donation);
-        return FoodDonationResponse.fromEntity(saved);
+        if (notificationService != null && !affectedNgoOrgIds.isEmpty()) {
+            notificationService.notifyDonationCancelled(saved, affectedNgoOrgIds);
+        }
+        return FoodDonationResponse.fromEntity(saved, BigDecimal.ZERO);
+    }
+
+    private BigDecimal resolveApprovedQuantity(UUID donationId) {
+        if (donationRequestRepository == null || donationId == null) {
+            return BigDecimal.ZERO;
+        }
+        BigDecimal sum = donationRequestRepository.sumApprovedQuantityByDonationId(donationId);
+        return sum != null ? sum : BigDecimal.ZERO;
+    }
+
+    private Map<UUID, BigDecimal> resolveApprovedQuantitiesByDonationId(List<FoodDonation> donations) {
+        if (donationRequestRepository == null || donations == null || donations.isEmpty()) {
+            return Map.of();
+        }
+        List<UUID> donationIds = donations.stream()
+                .map(FoodDonation::getId)
+                .filter(id -> id != null)
+                .toList();
+        if (donationIds.isEmpty()) {
+            return Map.of();
+        }
+        List<DonationRequestRepository.DonationApprovedQuantityProjection> rows =
+                donationRequestRepository.sumApprovedQuantitiesByDonationIds(donationIds);
+        if (rows == null || rows.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, BigDecimal> result = new HashMap<>(rows.size() * 2);
+        for (DonationRequestRepository.DonationApprovedQuantityProjection row : rows) {
+            if (row != null && row.getFoodDonationId() != null) {
+                result.put(
+                        row.getFoodDonationId(),
+                        row.getApprovedQuantity() != null ? row.getApprovedQuantity() : BigDecimal.ZERO
+                );
+            }
+        }
+        return result;
     }
 
     private Organisation resolveAuthenticatedProviderOrganisation() {
@@ -275,6 +397,22 @@ public class FoodDonationService {
         }
 
         FoodDonation donation = foodDonationRepository.findById(donationId)
+                .orElseThrow(() -> new FoodDonationNotFoundException(donationId));
+
+        if (donation.getProviderOrganisation() == null
+                || !donation.getProviderOrganisation().getId().equals(organisation.getId())) {
+            throw new AccessDeniedException("You do not have permission to access this donation");
+        }
+
+        return donation;
+    }
+
+    private FoodDonation getOwnedDonationForUpdate(UUID donationId, Organisation organisation) {
+        if (donationId == null) {
+            throw new IllegalArgumentException("Donation ID cannot be null");
+        }
+
+        FoodDonation donation = foodDonationRepository.findByIdForUpdate(donationId)
                 .orElseThrow(() -> new FoodDonationNotFoundException(donationId));
 
         if (donation.getProviderOrganisation() == null

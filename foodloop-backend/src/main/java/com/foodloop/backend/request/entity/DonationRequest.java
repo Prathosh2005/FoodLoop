@@ -140,6 +140,23 @@ public class DonationRequest extends BaseEntity {
         this.status = targetStatus;
     }
 
+    /**
+     * Cancels an active (PENDING or APPROVED) donation request solely because its parent
+     * {@link FoodDonation} was cancelled by the provider without active blocking pickups.
+     * Preserves normal NGO/provider transition restrictions via {@link #transitionStatus}.
+     *
+     * @throws IllegalStateException if the request is already REJECTED or CANCELLED
+     */
+    public void cancelDueToDonationCancellation() {
+        if (this.status != DonationRequestStatus.PENDING && this.status != DonationRequestStatus.APPROVED) {
+            throw new IllegalStateException(
+                    "Only active (PENDING or APPROVED) requests can be cancelled due to donation cancellation. Current status: "
+                            + this.status
+            );
+        }
+        this.status = DonationRequestStatus.CANCELLED;
+    }
+
     public FoodDonation getFoodDonation() {
         return foodDonation;
     }

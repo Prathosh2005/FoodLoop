@@ -15,6 +15,7 @@ import com.foodloop.backend.donation.exception.FoodDonationNotFoundException;
 import com.foodloop.backend.donation.exception.InvalidDonationOperationException;
 import com.foodloop.backend.donation.service.FoodDonationService;
 import com.foodloop.backend.organization.entity.OrganisationVerificationStatus;
+import com.foodloop.backend.pickup.exception.PickupConflictException;
 import com.foodloop.backend.user.entity.UserRole;
 import com.foodloop.backend.user.entity.UserStatus;
 import org.junit.jupiter.api.DisplayName;
@@ -445,6 +446,22 @@ class FoodDonationControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(VALID_DONATION_JSON))
                 .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.success").value(false));
+    }
+
+    @Test
+    @DisplayName("PATCH /api/donations/{id}/cancel should return 409 Conflict when blocking pickup exists")
+    void shouldReturn409WhenCancellingDonationWithBlockingPickup() throws Exception {
+        UUID orgId = UUID.randomUUID();
+        UUID donationId = UUID.randomUUID();
+        String token = mockValidJwtForUser(orgId, OrganisationVerificationStatus.VERIFIED);
+
+        when(foodDonationService.cancelDonation(donationId))
+                .thenThrow(new PickupConflictException("Cannot cancel donation while an active or completed pickup exists"));
+
+        mockMvc.perform(patch("/api/donations/" + donationId + "/cancel")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.success").value(false));
     }
 }

@@ -154,10 +154,21 @@ class FoodDonationDtoTest {
         assertEquals("Packaged Fruit Bowls", response.getTitle());
         assertEquals(FoodCategory.FRUITS, response.getFoodCategory());
         assertEquals(new BigDecimal("20.00"), response.getQuantity());
+        assertEquals(new BigDecimal("20.00"), response.getRemainingQuantity());
         assertEquals(QuantityUnit.BOX, response.getQuantityUnit());
         assertEquals(DonationStatus.AVAILABLE, response.getStatus());
         assertEquals(orgId, response.getProviderOrganisationId());
         assertEquals("Green Bistro", response.getProviderOrganisationName());
+
+        FoodDonationResponse partial = FoodDonationResponse.fromEntity(donation, new BigDecimal("7.50"));
+        assertEquals(new BigDecimal("20.00"), partial.getQuantity());
+        assertEquals(new BigDecimal("12.50"), partial.getRemainingQuantity());
+        assertEquals(QuantityUnit.BOX, partial.getQuantityUnit());
+
+        FoodDonationResponse clamped = FoodDonationResponse.fromEntity(donation, new BigDecimal("25.00"));
+        assertEquals(0, BigDecimal.ZERO.compareTo(clamped.getRemainingQuantity()));
+
+        assertEquals(new BigDecimal("20.00"), FoodDonationResponse.calculateRemainingQuantity(new BigDecimal("20.00"), null));
 
         // Verify null input safety
         assertNull(FoodDonationResponse.fromEntity(null));

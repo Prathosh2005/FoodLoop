@@ -1,0 +1,30 @@
+{
+  "name": "foodloop-frontend",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node --test src/routes/routeAccess.test.js src/utils/tokenStorage.test.js src/services/authService.test.js src/context/authSession.test.js src/services/donationService.test.js src/utils/donationUtils.test.js src/services/donationRequestService.test.js src/utils/donationRequestUtils.test.js src/services/ngoDonationService.test.js src/utils/ngoDiscoveryUtils.test.js src/services/ngoRequestService.test.js src/utils/ngoRequestUtils.test.js src/services/ngoPickupService.test.js src/utils/ngoPickupUtils.test.js src/services/providerPickupService.test.js src/utils/providerPickupUtils.test.js src/services/ngoVerificationService.test.js src/utils/ngoVerificationUtils.test.js src/utils/paginationUtils.test.js src/services/adminOrganisationService.test.js src/utils/adminOrganisationUtils.test.js src/services/notificationService.test.js src/utils/notificationUtils.test.js src/services/analyticsService.test.js src/utils/analyticsUtils.test.js src/utils/modalUtils.test.js src/utils/uiAccessibility.test.js"
+  },
+  "dependencies": {
+    "@zxing/browser": "^0.1.5",
+    "axios": "^1.7.9",
+    "leaflet": "^1.9.4",
+    "lucide-react": "^0.475.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-leaflet": "^4.2.1",
+    "react-router-dom": "^7.1.5",
+    "recharts": "^2.15.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.20",
+    "postcss": "^8.5.1",
+    "tailwindcss": "^3.4.17",
+    "vite": "^6.1.0"
+  }
+}

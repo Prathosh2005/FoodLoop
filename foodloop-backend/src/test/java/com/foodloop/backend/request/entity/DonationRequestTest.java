@@ -110,6 +110,10 @@ class DonationRequestTest {
         assertThrows(IllegalStateException.class, () -> req.transitionStatus(DonationRequestStatus.CANCELLED));
         assertThrows(IllegalArgumentException.class, () -> req.transitionStatus(null));
 
+        req.cancelDueToDonationCancellation();
+        assertEquals(DonationRequestStatus.CANCELLED, req.getStatus());
+        assertThrows(IllegalStateException.class, req::cancelDueToDonationCancellation);
+
         // Invalid quantity & oversized message
         DonationRequest invalid = new DonationRequest(
                 donation, ngo, BigDecimal.ZERO, QuantityUnit.LITRE,

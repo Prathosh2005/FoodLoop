@@ -7,19 +7,19 @@ import com.foodloop.backend.donation.dto.FoodDonationResponse;
 import com.foodloop.backend.donation.entity.FoodCategory;
 import com.foodloop.backend.donation.entity.FoodDonation;
 import com.foodloop.backend.donation.exception.FoodDonationNotFoundException;
+import com.foodloop.backend.donation.repository.DiscoverableFoodDonationResult;
 import com.foodloop.backend.donation.repository.FoodDonationRepository;
-import com.foodloop.backend.donation.repository.FoodDonationSpecifications;
 import com.foodloop.backend.organization.entity.Organisation;
 import com.foodloop.backend.organization.entity.OrganisationType;
 import com.foodloop.backend.organization.repository.OrganisationRepository;
 import com.foodloop.backend.organization.service.OrganisationVerificationService;
+import com.foodloop.backend.request.repository.DonationRequestRepository;
 import com.foodloop.backend.user.entity.UserRole;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
-import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.security.authentication.DisabledException;
@@ -53,6 +53,7 @@ public class NgoDonationDiscoveryService {
     private final FoodDonationRepository foodDonationRepository;
     private final OrganisationRepository organisationRepository;
     private final OrganisationVerificationService organisationVerificationService;
+    private final DonationRequestRepository donationRequestRepository;
     private final Clock clock;
 
     public NgoDonationDiscoveryService(
@@ -60,7 +61,16 @@ public class NgoDonationDiscoveryService {
             OrganisationRepository organisationRepository,
             OrganisationVerificationService organisationVerificationService
     ) {
-        this(foodDonationRepository, organisationRepository, organisationVerificationService, Clock.systemDefaultZone());
+        this(foodDonationRepository, organisationRepository, organisationVerificationService, null, Clock.systemDefaultZone());
+    }
+
+    public NgoDonationDiscoveryService(
+            FoodDonationRepository foodDonationRepository,
+            OrganisationRepository organisationRepository,
+            OrganisationVerificationService organisationVerificationService,
+            Clock clock
+    ) {
+        this(foodDonationRepository, organisationRepository, organisationVerificationService, null, clock);
     }
 
     @Autowired
@@ -68,11 +78,13 @@ public class NgoDonationDiscoveryService {
             FoodDonationRepository foodDonationRepository,
             OrganisationRepository organisationRepository,
             OrganisationVerificationService organisationVerificationService,
+            DonationRequestRepository donationRequestRepository,
             Clock clock
     ) {
         this.foodDonationRepository = foodDonationRepository;
         this.organisationRepository = organisationRepository;
         this.organisationVerificationService = organisationVerificationService;
+        this.donationRequestRepository = donationRequestRepository;
         this.clock = clock != null ? clock : Clock.systemDefaultZone();
     }
 
@@ -120,16 +132,18 @@ public class NgoDonationDiscoveryService {
         Pageable pageable = PageRequest.of(page, size, Sort.by(resolvedDirection, resolvedSortBy));
         LocalDateTime now = LocalDateTime.now(clock);
 
-        Specification<FoodDonation> specification = FoodDonationSpecifications.isDiscoverable(
+        Page<DiscoverableFoodDonationResult> discoverablePage = foodDonationRepository.findDiscoverableDonations(
                 now,
                 category,
                 keywordPattern,
                 minQuantity,
-                availableBefore
+                availableBefore,
+                pageable
         );
 
-        Page<FoodDonationResponse> resultPage = foodDonationRepository.findAll(specification, pageable)
-                .map(FoodDonationResponse::fromEntity);
+        Page<FoodDonationResponse> resultPage = discoverablePage.map(result ->
+                FoodDonationResponse.fromEntity(result.donation(), result.approvedQuantity())
+        );
 
         return PagedResponse.fromPage(resultPage);
     }
@@ -139,7 +153,7 @@ public class NgoDonationDiscoveryService {
      * verified NGO organisation.
      *
      * @param donationId unique identifier of the donation
-     * @return FoodDonationResponse if discoverable
+     * @return FoodDonationResponse if discoverable with positive remaining quantity
      */
     @Transactional(readOnly = true)
     public FoodDonationResponse getDiscoverableDonationById(UUID donationId) {
@@ -153,7 +167,19 @@ public class NgoDonationDiscoveryService {
         FoodDonation donation = foodDonationRepository.findDiscoverableById(donationId, now)
                 .orElseThrow(() -> new FoodDonationNotFoundException(donationId));
 
-        return FoodDonationResponse.fromEntity(donation);
+        BigDecimal approved = BigDecimal.ZERO;
+        if (donationRequestRepository != null) {
+            BigDecimal sum = donationRequestRepository.sumApprovedQuantityByDonationId(donation.getId());
+            if (sum != null) {
+                approved = sum;
+            }
+        }
+
+        FoodDonationResponse response = FoodDonationResponse.fromEntity(donation, approved);
+        if (response.getRemainingQuantity() == null || response.getRemainingQuantity().compareTo(BigDecimal.ZERO) <= 0) {
+            throw new FoodDonationNotFoundException(donationId);
+        }
+        return response;
     }
 
     private Organisation resolveAuthenticatedVerifiedNgoOrganisation() {

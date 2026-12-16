@@ -1,6 +1,7 @@
 package com.foodloop.backend.auth.controller;
 
 import com.foodloop.backend.auth.dto.AuthResponse;
+import com.foodloop.backend.auth.dto.CurrentUserResponse;
 import com.foodloop.backend.auth.dto.LoginRequest;
 import com.foodloop.backend.auth.dto.RegisterRequest;
 import com.foodloop.backend.auth.dto.UserRegistrationResponse;
@@ -9,6 +10,7 @@ import com.foodloop.backend.common.response.ApiResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -39,5 +41,11 @@ public class AuthController {
     public ResponseEntity<ApiResponse<AuthResponse>> login(@Valid @RequestBody LoginRequest request) {
         AuthResponse response = authService.login(request);
         return ResponseEntity.ok(ApiResponse.success("Login successful", response));
+    }
+
+    @GetMapping("/me")
+    public ResponseEntity<ApiResponse<CurrentUserResponse>> getCurrentUserSession() {
+        CurrentUserResponse response = authService.getCurrentUserSession();
+        return ResponseEntity.ok(ApiResponse.success("Current session retrieved successfully", response));
     }
 }

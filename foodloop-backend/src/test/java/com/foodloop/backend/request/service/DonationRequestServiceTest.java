@@ -31,6 +31,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageImpl;
@@ -414,6 +415,8 @@ class DonationRequestServiceTest {
         DonationRequest req = createRequestEntity(
                 UUID.randomUUID(), ownDonation, verifiedNgoOrg, new BigDecimal("8.00"), DonationRequestStatus.PENDING
         );
+        req.setMessage("Bringing insulated boxes at 5 PM");
+        req.setProviderResponse("Awaiting kitchen sign-off");
 
         when(foodDonationRepository.findById(ownDonationId)).thenReturn(Optional.of(ownDonation));
         when(donationRequestRepository.findByFoodDonationIdAndStatus(eq(ownDonationId), eq(DonationRequestStatus.PENDING), any(Pageable.class)))
@@ -422,6 +425,8 @@ class DonationRequestServiceTest {
         PagedResponse<DonationRequestSummaryResponse> result =
                 donationRequestService.getRequestsForDonation(ownDonationId, DonationRequestStatus.PENDING, 0, 10);
         assertEquals(1, result.getContent().size());
+        assertEquals("Bringing insulated boxes at 5 PM", result.getContent().get(0).getMessage());
+        assertEquals("Awaiting kitchen sign-off", result.getContent().get(0).getProviderResponse());
 
         // Another provider's donation -> 404
         Organisation otherProvider = createOrg(
@@ -451,8 +456,9 @@ class DonationRequestServiceTest {
         UUID req1Id = UUID.randomUUID();
         DonationRequest req1 = createRequestEntity(req1Id, donation, verifiedNgoOrg, new BigDecimal("12.00"), DonationRequestStatus.PENDING);
 
-        when(donationRequestRepository.findByIdWithDetails(req1Id)).thenReturn(Optional.of(req1));
+        when(donationRequestRepository.findFoodDonationIdById(req1Id)).thenReturn(Optional.of(donationId));
         when(foodDonationRepository.findByIdForUpdate(donationId)).thenReturn(Optional.of(donation));
+        when(donationRequestRepository.findByIdForUpdate(req1Id)).thenReturn(Optional.of(req1));
         when(donationRequestRepository.sumApprovedQuantityByDonationId(donationId)).thenReturn(BigDecimal.ZERO);
         when(donationRequestRepository.saveAndFlush(any(DonationRequest.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -460,13 +466,20 @@ class DonationRequestServiceTest {
         assertEquals(DonationRequestStatus.APPROVED, res1.getStatus());
         assertEquals(DonationStatus.AVAILABLE, donation.getStatus());
         verify(foodDonationRepository, never()).save(donation);
+        verify(donationRequestRepository, never()).findByIdWithDetails(any());
+
+        InOrder lockOrder = inOrder(donationRequestRepository, foodDonationRepository);
+        lockOrder.verify(donationRequestRepository).findFoodDonationIdById(req1Id);
+        lockOrder.verify(foodDonationRepository).findByIdForUpdate(donationId);
+        lockOrder.verify(donationRequestRepository).findByIdForUpdate(req1Id);
 
         // Second approval uses remaining 8.00 -> FULLY_RESERVED
         Organisation ngo2 = createOrg(UUID.randomUUID(), "NGO 2", OrganisationType.NGO, OrganisationVerificationStatus.VERIFIED);
         UUID req2Id = UUID.randomUUID();
         DonationRequest req2 = createRequestEntity(req2Id, donation, ngo2, new BigDecimal("8.00"), DonationRequestStatus.PENDING);
 
-        when(donationRequestRepository.findByIdWithDetails(req2Id)).thenReturn(Optional.of(req2));
+        when(donationRequestRepository.findFoodDonationIdById(req2Id)).thenReturn(Optional.of(donationId));
+        when(donationRequestRepository.findByIdForUpdate(req2Id)).thenReturn(Optional.of(req2));
         when(donationRequestRepository.sumApprovedQuantityByDonationId(donationId)).thenReturn(new BigDecimal("12.00"));
         when(foodDonationRepository.save(donation)).thenReturn(donation);
 
@@ -474,6 +487,7 @@ class DonationRequestServiceTest {
         assertEquals(DonationRequestStatus.APPROVED, res2.getStatus());
         assertEquals(DonationStatus.FULLY_RESERVED, donation.getStatus());
         verify(foodDonationRepository).save(donation);
+        verify(donationRequestRepository, never()).findByIdWithDetails(any());
     }
 
     @Test
@@ -489,14 +503,16 @@ class DonationRequestServiceTest {
         UUID reqId = UUID.randomUUID();
         DonationRequest req = createRequestEntity(reqId, donation, verifiedNgoOrg, new BigDecimal("10.00"), DonationRequestStatus.PENDING);
 
-        when(donationRequestRepository.findByIdWithDetails(reqId)).thenReturn(Optional.of(req));
+        when(donationRequestRepository.findFoodDonationIdById(reqId)).thenReturn(Optional.of(donationId));
         when(foodDonationRepository.findByIdForUpdate(donationId)).thenReturn(Optional.of(donation));
+        when(donationRequestRepository.findByIdForUpdate(reqId)).thenReturn(Optional.of(req));
         // 15.00 already approved, only 5.00 remaining
         when(donationRequestRepository.sumApprovedQuantityByDonationId(donationId)).thenReturn(new BigDecimal("15.00"));
 
         assertThrows(InsufficientDonationQuantityException.class, () -> donationRequestService.approveRequest(reqId));
         assertEquals(DonationRequestStatus.PENDING, req.getStatus());
         verify(donationRequestRepository, never()).saveAndFlush(any());
+        verify(donationRequestRepository, never()).findByIdWithDetails(any());
     }
 
     @Test
@@ -552,6 +568,9 @@ class DonationRequestServiceTest {
 
         UUID reqId = UUID.randomUUID();
         DonationRequest req = createRequestEntity(reqId, donation, verifiedNgoOrg, new BigDecimal("5.00"), DonationRequestStatus.PENDING);
+        when(donationRequestRepository.findFoodDonationIdById(reqId)).thenReturn(Optional.of(donationId));
+        when(foodDonationRepository.findByIdForUpdate(donationId)).thenReturn(Optional.of(donation));
+        when(donationRequestRepository.findByIdForUpdate(reqId)).thenReturn(Optional.of(req));
         when(donationRequestRepository.findByIdWithDetails(reqId)).thenReturn(Optional.of(req));
         assertThrows(DonationRequestNotFoundException.class, () -> donationRequestService.approveRequest(reqId));
         assertThrows(DonationRequestNotFoundException.class, () -> donationRequestService.rejectRequest(reqId, null));
@@ -566,6 +585,8 @@ class DonationRequestServiceTest {
         )) {
             UUID processedId = UUID.randomUUID();
             DonationRequest processed = createRequestEntity(processedId, donation, verifiedNgoOrg, new BigDecimal("5.00"), terminal);
+            when(donationRequestRepository.findFoodDonationIdById(processedId)).thenReturn(Optional.of(donationId));
+            when(donationRequestRepository.findByIdForUpdate(processedId)).thenReturn(Optional.of(processed));
             when(donationRequestRepository.findByIdWithDetails(processedId)).thenReturn(Optional.of(processed));
             assertThrows(InvalidDonationRequestException.class, () -> donationRequestService.approveRequest(processedId));
             assertThrows(InvalidDonationRequestException.class, () -> donationRequestService.rejectRequest(processedId, null));
@@ -585,8 +606,9 @@ class DonationRequestServiceTest {
         UUID reqId = UUID.randomUUID();
         DonationRequest req = createRequestEntity(reqId, donation, verifiedNgoOrg, new BigDecimal("20.00"), DonationRequestStatus.PENDING);
 
-        when(donationRequestRepository.findByIdWithDetails(reqId)).thenReturn(Optional.of(req));
+        when(donationRequestRepository.findFoodDonationIdById(reqId)).thenReturn(Optional.of(donationId));
         when(foodDonationRepository.findByIdForUpdate(donationId)).thenReturn(Optional.of(donation));
+        when(donationRequestRepository.findByIdForUpdate(reqId)).thenReturn(Optional.of(req));
         // Only APPROVED requests are summed by repository; PENDING/REJECTED/CANCELLED contribute 0
         when(donationRequestRepository.sumApprovedQuantityByDonationId(donationId)).thenReturn(BigDecimal.ZERO);
         when(donationRequestRepository.saveAndFlush(any(DonationRequest.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -595,5 +617,46 @@ class DonationRequestServiceTest {
         DonationRequestResponse res = donationRequestService.approveRequest(reqId);
         assertEquals(DonationRequestStatus.APPROVED, res.getStatus());
         assertEquals(DonationStatus.FULLY_RESERVED, donation.getStatus());
+        verify(donationRequestRepository, never()).findByIdWithDetails(any());
+    }
+
+    @Test
+    @DisplayName("Submit request validates against DB remaining quantity under FoodDonation lock")
+    void submitRequestValidatesAgainstRemainingQuantity() {
+        authenticateAs(ngoOrgId, UserRole.ORGANIZATION_MEMBER, UserStatus.ACTIVE, OrganisationVerificationStatus.VERIFIED);
+        when(organisationRepository.findById(ngoOrgId)).thenReturn(Optional.of(verifiedNgoOrg));
+        when(organisationRepository.findById(providerOrgId)).thenReturn(Optional.of(verifiedProviderOrg));
+
+        UUID donationId = UUID.randomUUID();
+        FoodDonation donation = createDonation(
+                donationId, verifiedProviderOrg, DonationStatus.AVAILABLE, new BigDecimal("20.00"), FIXED_NOW.plusHours(4)
+        );
+        when(foodDonationRepository.findByIdForUpdate(donationId)).thenReturn(Optional.of(donation));
+        when(donationRequestRepository.existsByFoodDonationIdAndNgoOrganisationIdAndStatusIn(
+                eq(donationId), eq(ngoOrgId), anyCollection()
+        )).thenReturn(false);
+        when(donationRequestRepository.sumApprovedQuantityByDonationId(donationId))
+                .thenReturn(new BigDecimal("15.00"));
+
+        InsufficientDonationQuantityException ex = assertThrows(
+                InsufficientDonationQuantityException.class,
+                () -> donationRequestService.submitDonationRequest(
+                        donationId, new CreateDonationRequest(new BigDecimal("8.00"), "Need 8kg")
+                )
+        );
+        assertTrue(ex.getMessage().contains("Remaining: 5.00"));
+        verify(donationRequestRepository, never()).save(any());
+
+        when(donationRequestRepository.save(any(DonationRequest.class))).thenAnswer(inv -> {
+            DonationRequest saved = inv.getArgument(0);
+            ReflectionTestUtils.setField(saved, "id", UUID.randomUUID());
+            return saved;
+        });
+
+        DonationRequestResponse ok = donationRequestService.submitDonationRequest(
+                donationId, new CreateDonationRequest(new BigDecimal("5.00"), "Need 5kg")
+        );
+        assertEquals(DonationRequestStatus.PENDING, ok.getStatus());
+        assertEquals(new BigDecimal("5.00"), ok.getRequestedQuantity());
     }
 }

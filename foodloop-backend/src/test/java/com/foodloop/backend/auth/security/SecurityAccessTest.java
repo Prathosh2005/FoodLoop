@@ -8,6 +8,7 @@ import com.foodloop.backend.user.entity.UserRole;
 import com.foodloop.backend.user.entity.UserStatus;
 import io.jsonwebtoken.ExpiredJwtException;
 import io.jsonwebtoken.security.SignatureException;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,14 +19,23 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.util.Collections;
 import java.util.UUID;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -40,10 +50,24 @@ class SecurityAccessTest {
     private AuthService authService;
 
     @MockitoBean
+    private DataSource dataSource;
+
+    @MockitoBean
     private JwtService jwtService;
 
     @MockitoBean
     private CustomUserDetailsService customUserDetailsService;
+
+    @BeforeEach
+    void setUpHealthyDataSource() throws Exception {
+        Connection connection = mock(Connection.class);
+        PreparedStatement statement = mock(PreparedStatement.class);
+        ResultSet resultSet = mock(ResultSet.class);
+        when(dataSource.getConnection()).thenReturn(connection);
+        when(connection.prepareStatement("SELECT 1")).thenReturn(statement);
+        when(statement.executeQuery()).thenReturn(resultSet);
+        when(resultSet.next()).thenReturn(true);
+    }
 
     // --- Public endpoint tests (Strictly POST register, POST login, GET health) ---
 
@@ -226,5 +250,135 @@ class SecurityAccessTest {
                         .header("Authorization", "Bearer locked.jwt.token"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.success").value(false));
+    }
+
+    @Test
+    @DisplayName("GET /api/auth/me must return 401 when unauthenticated or using invalid JWT")
+    void authMeRequiresValidJwt() throws Exception {
+        mockMvc.perform(get("/api/auth/me"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.success").value(false));
+
+        when(jwtService.extractUsername("bad.jwt.token"))
+                .thenThrow(new SignatureException("Invalid JWT"));
+        mockMvc.perform(get("/api/auth/me")
+                        .header("Authorization", "Bearer bad.jwt.token"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.success").value(false));
+    }
+
+    // --- Development CORS validation tests ---
+
+    @Test
+    @DisplayName("Allowed origin http://localhost:5173 receives CORS headers and passes OPTIONS preflight with Authorization")
+    void corsAllowsDevelopmentOriginAndPreflight() throws Exception {
+        mockMvc.perform(options("/api/auth/me")
+                        .header("Origin", "http://localhost:5173")
+                        .header("Access-Control-Request-Method", "GET")
+                        .header("Access-Control-Request-Headers", "Authorization, Content-Type"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5173"))
+                .andExpect(header().string("Access-Control-Allow-Methods", containsString("GET")))
+                .andExpect(header().string("Access-Control-Allow-Methods", containsString("PATCH")))
+                .andExpect(header().string("Access-Control-Allow-Headers", containsString("Authorization")))
+                .andExpect(header().string("Access-Control-Allow-Headers", containsString("Content-Type")))
+                .andExpect(header().doesNotExist("Access-Control-Allow-Credentials"));
+
+        mockMvc.perform(get("/api/health")
+                        .header("Origin", "http://localhost:5173"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5173"));
+    }
+
+    @Test
+    @DisplayName("Unapproved origin is rejected by CORS policy without Access-Control-Allow-Origin header")
+    void corsRejectsUnapprovedOrigin() throws Exception {
+        mockMvc.perform(options("/api/auth/me")
+                        .header("Origin", "https://evil.example.com")
+                        .header("Access-Control-Request-Method", "GET"))
+                .andExpect(status().isForbidden())
+                .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
+    }
+
+    @Test
+    @DisplayName("Security filter 401/403 and authenticated MVC 404/405 errors share consistent ApiResponse JSON shape")
+    void securityAndMvcErrorsReturnConsistentApiResponse() throws Exception {
+        // Filter-level 401 includes timestamp & omits null data
+        mockMvc.perform(get("/api/auth/me"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.message").value("Unauthorized: Authentication required"))
+                .andExpect(jsonPath("$.timestamp").exists())
+                .andExpect(jsonPath("$.data").doesNotExist());
+
+        // Authenticate valid non-admin user
+        String email = "member@ngo.org";
+        CustomUserDetails member = new CustomUserDetails(
+                UUID.randomUUID(), email, "pwd", UserRole.ORGANIZATION_MEMBER, UserStatus.ACTIVE,
+                UUID.randomUUID(), "Hope NGO", null,
+                Collections.singletonList(new SimpleGrantedAuthority("ROLE_ORGANIZATION_MEMBER"))
+        );
+        when(jwtService.extractUsername("member.jwt")).thenReturn(email);
+        when(customUserDetailsService.loadUserByUsername(email)).thenReturn(member);
+        when(jwtService.isTokenValid("member.jwt", member)).thenReturn(true);
+
+        // Filter-level 403 includes timestamp & omits null data
+        mockMvc.perform(get("/api/admin/organisations")
+                        .header("Authorization", "Bearer member.jwt"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.message").value("Access denied: Insufficient permissions"))
+                .andExpect(jsonPath("$.timestamp").exists())
+                .andExpect(jsonPath("$.data").doesNotExist());
+
+        // Authenticated unsupported HTTP method -> 405 Method Not Allowed
+        mockMvc.perform(delete("/api/auth/me")
+                        .header("Authorization", "Bearer member.jwt"))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.timestamp").exists());
+
+        // Authenticated unknown route -> 404 Not Found
+        mockMvc.perform(get("/api/unknown-route")
+                        .header("Authorization", "Bearer member.jwt"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.message").value("Resource not found"))
+                .andExpect(jsonPath("$.timestamp").exists());
+    }
+
+    @Test
+    @DisplayName("Sensitive actuator paths require PLATFORM_ADMIN while public health probe paths are allowed")
+    void actuatorEndpointsEnforceLeastPrivilege() throws Exception {
+        // Sensitive actuator paths must reject unauthenticated callers with 401
+        mockMvc.perform(get("/actuator/env"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.success").value(false));
+
+        mockMvc.perform(get("/actuator/beans"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.success").value(false));
+
+        // Non-admin authenticated user must be denied 403
+        String email = "member@ngo.org";
+        CustomUserDetails member = new CustomUserDetails(
+                UUID.randomUUID(), email, "pwd", UserRole.ORGANIZATION_MEMBER, UserStatus.ACTIVE,
+                UUID.randomUUID(), "Hope NGO", null,
+                Collections.singletonList(new SimpleGrantedAuthority("ROLE_ORGANIZATION_MEMBER"))
+        );
+        when(jwtService.extractUsername("member.jwt")).thenReturn(email);
+        when(customUserDetailsService.loadUserByUsername(email)).thenReturn(member);
+        when(jwtService.isTokenValid("member.jwt", member)).thenReturn(true);
+
+        mockMvc.perform(get("/actuator/env")
+                        .header("Authorization", "Bearer member.jwt"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.success").value(false));
+
+        // Public health probe paths are permitted by SecurityFilterChain (reach MVC -> 404 in WebMvcTest without Actuator web endpoints)
+        for (String probePath : new String[]{"/actuator/health", "/actuator/health/liveness", "/actuator/health/readiness"}) {
+            mockMvc.perform(get(probePath))
+                    .andExpect(status().isNotFound());
+        }
     }
 }

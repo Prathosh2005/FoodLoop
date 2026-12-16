@@ -112,13 +112,23 @@ class ProviderDonationRequestControllerTest {
         UUID reqId = UUID.randomUUID();
         String token = mockValidJwt("provider.jwt", providerId, UserRole.ORGANIZATION_ADMIN, UserStatus.ACTIVE);
 
-        DonationRequestSummaryResponse summary = new DonationRequestSummaryResponse(
+        DonationRequestSummaryResponse pendingSummary = new DonationRequestSummaryResponse(
                 reqId, donationId, "Fresh Bread", UUID.randomUUID(), "Helping Hands NGO",
                 new BigDecimal("10.00"), QuantityUnit.KG, DonationRequestStatus.PENDING,
+                "Pickup van arrives at 16:30", null,
+                LocalDateTime.now(), LocalDateTime.now()
+        );
+        UUID rejectedReqId = UUID.randomUUID();
+        DonationRequestSummaryResponse rejectedSummary = new DonationRequestSummaryResponse(
+                rejectedReqId, donationId, "Fresh Bread", UUID.randomUUID(), "Hope Shelter",
+                new BigDecimal("5.00"), QuantityUnit.KG, DonationRequestStatus.REJECTED,
+                null, "All portions already committed",
                 LocalDateTime.now(), LocalDateTime.now()
         );
         when(donationRequestService.getRequestsForDonation(donationId, DonationRequestStatus.PENDING, 0, 10))
-                .thenReturn(new PagedResponse<>(List.of(summary), 0, 10, 1L, 1, true, true, false));
+                .thenReturn(new PagedResponse<>(List.of(pendingSummary), 0, 10, 1L, 1, true, true, false));
+        when(donationRequestService.getRequestsForDonation(donationId, null, 0, 10))
+                .thenReturn(new PagedResponse<>(List.of(pendingSummary, rejectedSummary), 0, 10, 2L, 1, true, true, false));
         when(donationRequestService.getRequestsForDonation(otherDonationId, null, 0, 10))
                 .thenThrow(new FoodDonationNotFoundException(otherDonationId));
 
@@ -126,7 +136,18 @@ class ProviderDonationRequestControllerTest {
                         .header("Authorization", "Bearer " + token)
                         .param("status", "PENDING"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.content[0].id").value(reqId.toString()));
+                .andExpect(jsonPath("$.data.content[0].id").value(reqId.toString()))
+                .andExpect(jsonPath("$.data.content[0].message").value("Pickup van arrives at 16:30"))
+                .andExpect(jsonPath("$.data.content[0].providerResponse").doesNotExist())
+                .andExpect(jsonPath("$.data.totalElements").value(1));
+
+        mockMvc.perform(get("/api/donations/" + donationId + "/requests")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(2))
+                .andExpect(jsonPath("$.data.content[1].id").value(rejectedReqId.toString()))
+                .andExpect(jsonPath("$.data.content[1].message").doesNotExist())
+                .andExpect(jsonPath("$.data.content[1].providerResponse").value("All portions already committed"));
 
         mockMvc.perform(get("/api/donations/" + otherDonationId + "/requests")
                         .header("Authorization", "Bearer " + token))

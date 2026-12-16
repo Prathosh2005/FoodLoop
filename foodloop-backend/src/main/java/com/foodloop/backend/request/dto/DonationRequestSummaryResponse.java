@@ -25,6 +25,8 @@ public class DonationRequestSummaryResponse {
     private BigDecimal requestedQuantity;
     private QuantityUnit quantityUnit;
     private DonationRequestStatus status;
+    private String message;
+    private String providerResponse;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
@@ -43,6 +45,36 @@ public class DonationRequestSummaryResponse {
             LocalDateTime createdAt,
             LocalDateTime updatedAt
     ) {
+        this(
+                id,
+                foodDonationId,
+                donationTitle,
+                ngoOrganisationId,
+                ngoOrganisationName,
+                requestedQuantity,
+                quantityUnit,
+                status,
+                null,
+                null,
+                createdAt,
+                updatedAt
+        );
+    }
+
+    public DonationRequestSummaryResponse(
+            UUID id,
+            UUID foodDonationId,
+            String donationTitle,
+            UUID ngoOrganisationId,
+            String ngoOrganisationName,
+            BigDecimal requestedQuantity,
+            QuantityUnit quantityUnit,
+            DonationRequestStatus status,
+            String message,
+            String providerResponse,
+            LocalDateTime createdAt,
+            LocalDateTime updatedAt
+    ) {
         this.id = id;
         this.foodDonationId = foodDonationId;
         this.donationTitle = donationTitle;
@@ -51,6 +83,8 @@ public class DonationRequestSummaryResponse {
         this.requestedQuantity = requestedQuantity;
         this.quantityUnit = quantityUnit;
         this.status = status;
+        this.message = message;
+        this.providerResponse = providerResponse;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
     }
@@ -85,6 +119,8 @@ public class DonationRequestSummaryResponse {
                 request.getRequestedQuantity(),
                 request.getQuantityUnit(),
                 request.getStatus(),
+                request.getMessage(),
+                request.getProviderResponse(),
                 request.getCreatedAt(),
                 request.getUpdatedAt()
         );
@@ -152,6 +188,22 @@ public class DonationRequestSummaryResponse {
 
     public void setStatus(DonationRequestStatus status) {
         this.status = status;
+    }
+
+    public String getMessage() {
+        return message;
+    }
+
+    public void setMessage(String message) {
+        this.message = message;
+    }
+
+    public String getProviderResponse() {
+        return providerResponse;
+    }
+
+    public void setProviderResponse(String providerResponse) {
+        this.providerResponse = providerResponse;
     }
 
     public LocalDateTime getCreatedAt() {

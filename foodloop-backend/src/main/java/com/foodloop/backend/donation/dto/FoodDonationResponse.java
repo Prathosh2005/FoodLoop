@@ -7,6 +7,7 @@ import com.foodloop.backend.donation.entity.FoodDonation;
 import com.foodloop.backend.donation.entity.QuantityUnit;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
@@ -22,6 +23,7 @@ public class FoodDonationResponse {
     private String description;
     private FoodCategory foodCategory;
     private BigDecimal quantity;
+    private BigDecimal remainingQuantity;
     private QuantityUnit quantityUnit;
     private LocalDateTime preparedAt;
     private LocalDateTime availableUntil;
@@ -57,11 +59,54 @@ public class FoodDonationResponse {
             LocalDateTime createdAt,
             LocalDateTime updatedAt
     ) {
+        this(
+                id,
+                title,
+                description,
+                foodCategory,
+                quantity,
+                quantity,
+                quantityUnit,
+                preparedAt,
+                availableUntil,
+                storageInstructions,
+                allergenInformation,
+                foodSafetyConfirmed,
+                pickupAddress,
+                status,
+                providerOrganisationId,
+                providerOrganisationName,
+                createdAt,
+                updatedAt
+        );
+    }
+
+    public FoodDonationResponse(
+            UUID id,
+            String title,
+            String description,
+            FoodCategory foodCategory,
+            BigDecimal quantity,
+            BigDecimal remainingQuantity,
+            QuantityUnit quantityUnit,
+            LocalDateTime preparedAt,
+            LocalDateTime availableUntil,
+            String storageInstructions,
+            String allergenInformation,
+            Boolean foodSafetyConfirmed,
+            String pickupAddress,
+            DonationStatus status,
+            UUID providerOrganisationId,
+            String providerOrganisationName,
+            LocalDateTime createdAt,
+            LocalDateTime updatedAt
+    ) {
         this.id = id;
         this.title = title;
         this.description = description;
         this.foodCategory = foodCategory;
         this.quantity = quantity;
+        this.remainingQuantity = remainingQuantity;
         this.quantityUnit = quantityUnit;
         this.preparedAt = preparedAt;
         this.availableUntil = availableUntil;
@@ -77,13 +122,45 @@ public class FoodDonationResponse {
     }
 
     /**
-     * Maps a FoodDonation entity to a safe FoodDonationResponse DTO.
+     * Computes remaining donation quantity using BigDecimal arithmetic and clamps below-zero values to zero.
+     *
+     * @param totalQuantity    total donation quantity
+     * @param approvedQuantity sum of APPROVED donation request quantities (null treated as zero)
+     * @return non-negative remaining quantity
+     */
+    public static BigDecimal calculateRemainingQuantity(BigDecimal totalQuantity, BigDecimal approvedQuantity) {
+        if (totalQuantity == null) {
+            return null;
+        }
+        BigDecimal reserved = (approvedQuantity == null || approvedQuantity.compareTo(BigDecimal.ZERO) < 0)
+                ? BigDecimal.ZERO
+                : approvedQuantity;
+        BigDecimal remaining = totalQuantity.subtract(reserved);
+        if (remaining.compareTo(BigDecimal.ZERO) <= 0) {
+            return BigDecimal.ZERO.setScale(Math.max(0, totalQuantity.scale()), RoundingMode.UNNECESSARY);
+        }
+        return remaining;
+    }
+
+    /**
+     * Maps a FoodDonation entity to a safe FoodDonationResponse DTO with zero approved reservations assumed.
      * Only exposes provider organisation ID and public display name.
      *
      * @param donation Source FoodDonation entity
      * @return FoodDonationResponse DTO or null if input is null
      */
     public static FoodDonationResponse fromEntity(FoodDonation donation) {
+        return fromEntity(donation, BigDecimal.ZERO);
+    }
+
+    /**
+     * Maps a FoodDonation entity and persisted approved-request sum to a safe FoodDonationResponse DTO.
+     *
+     * @param donation         Source FoodDonation entity
+     * @param approvedQuantity Sum of APPROVED request quantities for this donation
+     * @return FoodDonationResponse DTO or null if donation is null
+     */
+    public static FoodDonationResponse fromEntity(FoodDonation donation, BigDecimal approvedQuantity) {
         if (donation == null) {
             return null;
         }
@@ -95,12 +172,15 @@ public class FoodDonationResponse {
             orgName = donation.getProviderOrganisation().getName();
         }
 
+        BigDecimal remaining = calculateRemainingQuantity(donation.getQuantity(), approvedQuantity);
+
         return new FoodDonationResponse(
                 donation.getId(),
                 donation.getTitle(),
                 donation.getDescription(),
                 donation.getFoodCategory(),
                 donation.getQuantity(),
+                remaining,
                 donation.getQuantityUnit(),
                 donation.getPreparedAt(),
                 donation.getAvailableUntil(),
@@ -154,6 +234,14 @@ public class FoodDonationResponse {
 
     public void setQuantity(BigDecimal quantity) {
         this.quantity = quantity;
+    }
+
+    public BigDecimal getRemainingQuantity() {
+        return remainingQuantity;
+    }
+
+    public void setRemainingQuantity(BigDecimal remainingQuantity) {
+        this.remainingQuantity = remainingQuantity;
     }
 
     public QuantityUnit getQuantityUnit() {

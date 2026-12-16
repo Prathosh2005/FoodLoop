@@ -14,6 +14,7 @@ import com.foodloop.backend.request.dto.DonationRequestResponse;
 import com.foodloop.backend.request.entity.DonationRequest;
 import com.foodloop.backend.request.entity.DonationRequestStatus;
 import com.foodloop.backend.request.exception.InsufficientDonationQuantityException;
+import com.foodloop.backend.request.exception.InvalidDonationRequestException;
 import com.foodloop.backend.request.repository.DonationRequestRepository;
 import com.foodloop.backend.user.entity.UserRole;
 import com.foodloop.backend.user.entity.UserStatus;
@@ -327,16 +328,223 @@ class DonationRequestPostgresConcurrencyTest {
         assertEquals(DonationStatus.AVAILABLE, reloadedDonation.getStatus(),
                 "Donation must remain AVAILABLE because 5.00 kg remains unreserved");
 
-        // 3. Verify PostgreSQL pessimistic row locking SQL (SELECT ... FOR UPDATE / FOR NO KEY UPDATE) was actually executed
+        // 3. Verify PostgreSQL pessimistic row locking SQL (SELECT ... FOR UPDATE / FOR NO KEY UPDATE) was executed
+        //    on both food_donations and donation_requests, without a JOIN FETCH hydration query prior to locking.
         List<String> capturedSql = sqlCaptureInspector.getStatements();
         assertFalse(capturedSql.isEmpty(), "Expected StatementInspector to capture executed SQL statements");
-        long forUpdateQueries = capturedSql.stream()
+        long donationLockQueries = capturedSql.stream()
                 .map(sql -> sql.toLowerCase(Locale.ROOT))
                 .filter(sql -> sql.contains("food_donations") && (sql.contains("for update") || sql.contains("for no key update")))
                 .count();
-        assertTrue(forUpdateQueries >= 2,
+        long requestLockQueries = capturedSql.stream()
+                .map(sql -> sql.toLowerCase(Locale.ROOT))
+                .filter(sql -> sql.contains("donation_requests") && (sql.contains("for update") || sql.contains("for no key update")))
+                .count();
+        assertTrue(donationLockQueries >= 2,
                 "Expected at least 2 PostgreSQL pessimistic lock queries on food_donations, found: "
-                        + forUpdateQueries + " in SQL: " + capturedSql);
+                        + donationLockQueries + " in SQL: " + capturedSql);
+        assertTrue(requestLockQueries >= 2,
+                "Expected at least 2 PostgreSQL pessimistic lock queries on donation_requests, found: "
+                        + requestLockQueries + " in SQL: " + capturedSql);
+
+        // Verify scalar preflight (food_donation_id only) ran without joining food_donations prior to locking
+        boolean hasJoinFetchBeforeLock = capturedSql.stream()
+                .map(sql -> sql.toLowerCase(Locale.ROOT))
+                .anyMatch(sql -> sql.contains("from donation_requests") && sql.contains("join food_donations")
+                        && !sql.contains("for update") && !sql.contains("for no key update"));
+        assertFalse(hasJoinFetchBeforeLock,
+                "approveRequest must use scalar preflight without joining food_donations before locking: " + capturedSql);
+    }
+
+    @Test
+    @DisplayName("Concurrent approvals of the exact same request serialize cleanly via FoodDonation -> DonationRequest locks")
+    void concurrentApprovalsOfSameRequestAllowOnlySingleApproval() throws Exception {
+        LocalDateTime now = LocalDateTime.now();
+        FoodDonation donation = foodDonationRepository.saveAndFlush(new FoodDonation(
+                "Fresh Bakery Loaves",
+                "Artisan bread",
+                FoodCategory.BAKERY,
+                new BigDecimal("20.00"),
+                QuantityUnit.KG,
+                now.minusHours(1),
+                now.plusHours(6),
+                "Dry cool place",
+                "Gluten",
+                true,
+                "100 Baker Street",
+                DonationStatus.AVAILABLE,
+                verifiedProvider
+        ));
+
+        DonationRequest sharedRequest = donationRequestRepository.saveAndFlush(new DonationRequest(
+                donation,
+                verifiedNgo,
+                new BigDecimal("10.00"),
+                QuantityUnit.KG,
+                DonationRequestStatus.PENDING,
+                "Request 10 kg",
+                null
+        ));
+
+        sqlCaptureInspector.clear();
+
+        CountDownLatch readyLatch = new CountDownLatch(2);
+        CountDownLatch startLatch = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+
+        Callable<String> task = () -> {
+            authenticateAsProvider(verifiedProvider);
+            readyLatch.countDown();
+            assertTrue(startLatch.await(10, TimeUnit.SECONDS));
+            try {
+                DonationRequestResponse response = donationRequestService.approveRequest(sharedRequest.getId());
+                assertEquals(DonationRequestStatus.APPROVED, response.getStatus());
+                return "APPROVED";
+            } catch (InvalidDonationRequestException ex) {
+                return "ALREADY_PROCESSED";
+            } finally {
+                SecurityContextHolder.clearContext();
+            }
+        };
+
+        Future<String> future1 = executor.submit(task);
+        Future<String> future2 = executor.submit(task);
+        assertTrue(readyLatch.await(10, TimeUnit.SECONDS));
+        startLatch.countDown();
+
+        List<String> outcomes = List.of(future1.get(15, TimeUnit.SECONDS), future2.get(15, TimeUnit.SECONDS));
+        executor.shutdownNow();
+
+        assertEquals(1, outcomes.stream().filter("APPROVED"::equals).count(), "Expected exactly 1 approval: " + outcomes);
+        assertEquals(1, outcomes.stream().filter("ALREADY_PROCESSED"::equals).count(),
+                "Expected competing approval on same request to fail with InvalidDonationRequestException: " + outcomes);
+
+        BigDecimal totalApproved = donationRequestRepository.sumApprovedQuantityByDonationId(donation.getId());
+        assertEquals(0, new BigDecimal("10.00").compareTo(totalApproved));
+        assertEquals(DonationStatus.AVAILABLE, foodDonationRepository.findById(donation.getId()).orElseThrow().getStatus());
+        assertEquals(DonationRequestStatus.APPROVED, donationRequestRepository.findById(sharedRequest.getId()).orElseThrow().getStatus());
+    }
+
+    @Test
+    @DisplayName("Competing approval sees committed FULLY_RESERVED state after blocking on FoodDonation lock (no L1 stale read)")
+    void competingApprovalObservesCommittedFullyReservedDonationWithoutStaleRead() throws Exception {
+        Organisation secondVerifiedNgo = organisationRepository.saveAndFlush(new Organisation(
+                "Community Care PG Test",
+                OrganisationType.NGO,
+                "Second Test NGO",
+                "ngo2-pgtest@foodloop.local",
+                "0987654322",
+                "NGO-PGTEST-002",
+                "300 Rescue Blvd",
+                OrganisationVerificationStatus.VERIFIED
+        ));
+
+        LocalDateTime now = LocalDateTime.now();
+        FoodDonation donation = foodDonationRepository.saveAndFlush(new FoodDonation(
+                "Cooked Vegetable Curry",
+                "Hot containers",
+                FoodCategory.COOKED_MEALS,
+                new BigDecimal("20.00"),
+                QuantityUnit.KG,
+                now.minusHours(1),
+                now.plusHours(6),
+                "Keep refrigerated",
+                "None",
+                true,
+                "100 Baker Street",
+                DonationStatus.AVAILABLE,
+                verifiedProvider
+        ));
+
+        DonationRequest fullRequest = donationRequestRepository.saveAndFlush(new DonationRequest(
+                donation,
+                verifiedNgo,
+                new BigDecimal("20.00"),
+                QuantityUnit.KG,
+                DonationRequestStatus.PENDING,
+                "Full 20 kg request",
+                null
+        ));
+
+        DonationRequest competingRequest = donationRequestRepository.saveAndFlush(new DonationRequest(
+                donation,
+                secondVerifiedNgo,
+                new BigDecimal("5.00"),
+                QuantityUnit.KG,
+                DonationRequestStatus.PENDING,
+                "Competing 5 kg request",
+                null
+        ));
+
+        TransactionTemplate isolatedTxTemplate = new TransactionTemplate(transactionTemplate.getTransactionManager());
+        isolatedTxTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+
+        CountDownLatch txALockedDonationLatch = new CountDownLatch(1);
+        CountDownLatch txBStartedLatch = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+
+        Future<String> txAFuture = executor.submit(() -> isolatedTxTemplate.execute(status -> {
+            FoodDonation lockedDonation = foodDonationRepository.findByIdForUpdate(donation.getId()).orElseThrow();
+            DonationRequest lockedFull = donationRequestRepository.findByIdForUpdate(fullRequest.getId()).orElseThrow();
+
+            txALockedDonationLatch.countDown();
+            try {
+                assertTrue(txBStartedLatch.await(10, TimeUnit.SECONDS));
+                // Wait deterministically until Tx B is actively blocked in PostgreSQL waiting on the row lock
+                long deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                boolean txBWaiting = false;
+                while (System.nanoTime() < deadlineNanos) {
+                    Integer waiters = jdbcTemplate.queryForObject(
+                            "SELECT COUNT(*) FROM pg_stat_activity WHERE datname = current_database() " +
+                                    "AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()",
+                            Integer.class
+                    );
+                    if (waiters != null && waiters > 0) {
+                        txBWaiting = true;
+                        break;
+                    }
+                    Thread.sleep(10);
+                }
+                assertTrue(txBWaiting, "Expected Tx B to block on PostgreSQL FoodDonation lock after scalar preflight");
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("Interrupted while synchronizing concurrency test", ex);
+            }
+
+            lockedFull.transitionStatus(DonationRequestStatus.APPROVED);
+            donationRequestRepository.saveAndFlush(lockedFull);
+            lockedDonation.transitionStatus(DonationStatus.FULLY_RESERVED);
+            foodDonationRepository.saveAndFlush(lockedDonation);
+            return "COMMITTED_FULL";
+        }));
+
+        Future<String> txBFuture = executor.submit(() -> {
+            assertTrue(txALockedDonationLatch.await(10, TimeUnit.SECONDS));
+            authenticateAsProvider(verifiedProvider);
+            txBStartedLatch.countDown();
+            try {
+                donationRequestService.approveRequest(competingRequest.getId());
+                return "UNEXPECTED_SUCCESS";
+            } catch (InsufficientDonationQuantityException ex) {
+                return "CONFLICT:" + ex.getMessage();
+            } finally {
+                SecurityContextHolder.clearContext();
+            }
+        });
+
+        String txAOutcome = txAFuture.get(15, TimeUnit.SECONDS);
+        String txBOutcome = txBFuture.get(15, TimeUnit.SECONDS);
+        executor.shutdownNow();
+
+        assertEquals("COMMITTED_FULL", txAOutcome);
+        assertTrue(txBOutcome.startsWith("CONFLICT:"),
+                "Expected Tx B to see freshly committed FULLY_RESERVED state without L1 stale read, got: " + txBOutcome);
+
+        BigDecimal totalApproved = donationRequestRepository.sumApprovedQuantityByDonationId(donation.getId());
+        assertEquals(0, new BigDecimal("20.00").compareTo(totalApproved));
+        assertEquals(DonationStatus.FULLY_RESERVED, foodDonationRepository.findById(donation.getId()).orElseThrow().getStatus());
+        assertEquals(DonationRequestStatus.APPROVED, donationRequestRepository.findById(fullRequest.getId()).orElseThrow().getStatus());
+        assertEquals(DonationRequestStatus.PENDING, donationRequestRepository.findById(competingRequest.getId()).orElseThrow().getStatus());
     }
 
     @Test

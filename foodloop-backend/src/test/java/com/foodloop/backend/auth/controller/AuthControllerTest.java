@@ -1,9 +1,11 @@
 package com.foodloop.backend.auth.controller;
 
 import com.foodloop.backend.auth.dto.AuthResponse;
+import com.foodloop.backend.auth.dto.CurrentUserResponse;
 import com.foodloop.backend.auth.dto.LoginRequest;
 import com.foodloop.backend.auth.dto.RegisterRequest;
 import com.foodloop.backend.auth.dto.UserRegistrationResponse;
+import com.foodloop.backend.auth.security.CustomUserDetails;
 import com.foodloop.backend.auth.security.CustomUserDetailsService;
 import com.foodloop.backend.auth.security.JwtAuthenticationFilter;
 import com.foodloop.backend.auth.security.JwtService;
@@ -24,13 +26,16 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.LockedException;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.util.Collections;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -217,5 +222,118 @@ class AuthControllerTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.success").value(false))
                 .andExpect(jsonPath("$.message").value("User account is locked. Please contact support."));
+    }
+
+    @Test
+    @DisplayName("GET /api/auth/me should return user and organisation fields for authenticated user and ignore client query params")
+    void shouldReturnCurrentSessionIgnoringQueryParams() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID orgId = UUID.randomUUID();
+        UUID spoofedOtherUserId = UUID.randomUUID();
+
+        UserResponse user = new UserResponse(
+                userId, "Maya", "Rao", "Maya Rao", "maya@ngo.org", "1234567890",
+                UserRole.ORGANIZATION_MEMBER, UserStatus.ACTIVE, orgId, "Hope NGO", null, null
+        );
+        OrganisationResponse org = new OrganisationResponse(
+                orgId, "Hope NGO", OrganisationType.NGO, "Community food bank",
+                "contact@ngo.org", "1234567890", "NGO-555", "45 Hope Lane",
+                OrganisationVerificationStatus.PENDING, null, null
+        );
+
+        CustomUserDetails principal = new CustomUserDetails(
+                userId, "maya@ngo.org", "pwd", UserRole.ORGANIZATION_MEMBER, UserStatus.ACTIVE,
+                orgId, "Hope NGO", OrganisationVerificationStatus.PENDING,
+                Collections.singletonList(new SimpleGrantedAuthority("ROLE_ORGANIZATION_MEMBER"))
+        );
+
+        when(jwtService.extractUsername("valid.ngo.jwt")).thenReturn("maya@ngo.org");
+        when(customUserDetailsService.loadUserByUsername("maya@ngo.org")).thenReturn(principal);
+        when(jwtService.isTokenValid("valid.ngo.jwt", principal)).thenReturn(true);
+        when(authService.getCurrentUserSession()).thenReturn(new CurrentUserResponse(user, org));
+
+        mockMvc.perform(get("/api/auth/me")
+                        .param("userId", spoofedOtherUserId.toString())
+                        .header("Authorization", "Bearer valid.ngo.jwt"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.token").doesNotExist())
+                .andExpect(jsonPath("$.data.user.id").value(userId.toString()))
+                .andExpect(jsonPath("$.data.user.role").value("ORGANIZATION_MEMBER"))
+                .andExpect(jsonPath("$.data.organisation.type").value("NGO"))
+                .andExpect(jsonPath("$.data.organisationVerificationStatus").value("PENDING"));
+    }
+
+    @Test
+    @DisplayName("GET /api/auth/me should omit organisation fields for PLATFORM_ADMIN")
+    void shouldOmitOrganisationFieldsForPlatformAdmin() throws Exception {
+        UUID adminId = UUID.randomUUID();
+        UserResponse admin = new UserResponse(
+                adminId, "Root", "Admin", "Root Admin", "admin@foodloop.org", null,
+                UserRole.PLATFORM_ADMIN, UserStatus.ACTIVE, null, null, null, null
+        );
+        CustomUserDetails principal = new CustomUserDetails(
+                adminId, "admin@foodloop.org", "pwd", UserRole.PLATFORM_ADMIN, UserStatus.ACTIVE,
+                null, null, null,
+                Collections.singletonList(new SimpleGrantedAuthority("ROLE_PLATFORM_ADMIN"))
+        );
+
+        when(jwtService.extractUsername("valid.admin.jwt")).thenReturn("admin@foodloop.org");
+        when(customUserDetailsService.loadUserByUsername("admin@foodloop.org")).thenReturn(principal);
+        when(jwtService.isTokenValid("valid.admin.jwt", principal)).thenReturn(true);
+        when(authService.getCurrentUserSession()).thenReturn(new CurrentUserResponse(admin, null));
+
+        mockMvc.perform(get("/api/auth/me")
+                        .header("Authorization", "Bearer valid.admin.jwt"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.user.role").value("PLATFORM_ADMIN"))
+                .andExpect(jsonPath("$.data.organisation").doesNotExist())
+                .andExpect(jsonPath("$.data.organisationVerificationStatus").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("POST /api/auth/register rejects >72 UTF-8 byte passwords and normalizes whitespace-padded emails on login/register")
+    void registerRejectsOversizedPasswordAndNormalizesEmailsOverHttp() throws Exception {
+        String over72MultibyteJson = """
+                {
+                    "firstName": "John",
+                    "lastName": "Doe",
+                    "email": "  John@Provider.COM  ",
+                    "password": "%s",
+                    "organisationName": "Gourmet Deli",
+                    "organisationType": "PROVIDER",
+                    "organisationEmail": "  Info@Deli.COM  ",
+                    "registrationNumber": "  deli-1002  "
+                }
+                """.formatted("\u20AC".repeat(25));
+
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(over72MultibyteJson))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.message").value("Validation failed"))
+                .andExpect(jsonPath("$.data.password").exists());
+
+        when(authService.login(any(LoginRequest.class))).thenAnswer(inv -> {
+            LoginRequest req = inv.getArgument(0);
+            UserResponse user = new UserResponse(
+                    UUID.randomUUID(), "John", "Doe", "John Doe", req.getEmail(), null,
+                    UserRole.ORGANIZATION_ADMIN, UserStatus.ACTIVE, UUID.randomUUID(), "Deli", null, null
+            );
+            return new AuthResponse("jwt.norm", "Bearer", 86400000L, user, null);
+        });
+
+        String paddedLoginJson = """
+                {
+                    "email": "  JOHN@PROVIDER.COM  ",
+                    "password": "Password123!"
+                }
+                """;
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(paddedLoginJson))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.user.email").value("john@provider.com"));
     }
 }

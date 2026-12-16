@@ -1,5 +1,7 @@
 package com.foodloop.backend.auth.dto;
 
+import com.foodloop.backend.auth.validation.AuthInputNormalizer;
+import com.foodloop.backend.auth.validation.Utf8ByteSize;
 import com.foodloop.backend.organization.entity.OrganisationType;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -26,7 +28,8 @@ public class RegisterRequest {
     private String email;
 
     @NotBlank(message = "Password is required")
-    @Size(min = 8, max = 100, message = "Password must be between 8 and 100 characters")
+    @Size(min = 8, message = "Password must be at least 8 characters")
+    @Utf8ByteSize(max = 72, message = "Password cannot exceed 72 UTF-8 bytes")
     private String password;
 
     @Size(max = 50, message = "Phone number cannot exceed 50 characters")
@@ -77,14 +80,14 @@ public class RegisterRequest {
     ) {
         this.firstName = firstName;
         this.lastName = lastName;
-        this.email = email;
+        this.email = AuthInputNormalizer.normalizeEmail(email);
         this.password = password;
         this.phoneNumber = phoneNumber;
         this.organisationName = organisationName;
         this.organisationType = organisationType;
-        this.organisationEmail = organisationEmail;
+        this.organisationEmail = AuthInputNormalizer.normalizeEmail(organisationEmail);
         this.organisationPhone = organisationPhone;
-        this.registrationNumber = registrationNumber;
+        this.registrationNumber = AuthInputNormalizer.normalizeRegistrationNumber(registrationNumber);
         this.address = address;
         this.description = description;
     }
@@ -110,7 +113,7 @@ public class RegisterRequest {
     }
 
     public void setEmail(String email) {
-        this.email = email;
+        this.email = AuthInputNormalizer.normalizeEmail(email);
     }
 
     public String getPassword() {
@@ -150,7 +153,7 @@ public class RegisterRequest {
     }
 
     public void setOrganisationEmail(String organisationEmail) {
-        this.organisationEmail = organisationEmail;
+        this.organisationEmail = AuthInputNormalizer.normalizeEmail(organisationEmail);
     }
 
     public String getOrganisationPhone() {
@@ -166,7 +169,7 @@ public class RegisterRequest {
     }
 
     public void setRegistrationNumber(String registrationNumber) {
-        this.registrationNumber = registrationNumber;
+        this.registrationNumber = AuthInputNormalizer.normalizeRegistrationNumber(registrationNumber);
     }
 
     public String getAddress() {
